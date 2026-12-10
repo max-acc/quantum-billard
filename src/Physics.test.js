@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { Ball } from './Ball.js'
 import { DEFAULTS } from './config.js'
-import { Physics } from './Physics.js'
+import { chooseCollisionAxis, Physics } from './Physics.js'
 import { Table } from './Table.js'
 import { seeded } from './testUtils.js'
 
 const config = { ...DEFAULTS, friction: 1, stopThreshold: 0 }
+const deterministic = { ...config, deviationScale: 0 }
 const table = new Table(config.table, config.pocketRadius)
 const ball = (x, y, dx = 0, dy = 0, color = 'red') =>
   Object.assign(new Ball({ x, y, color }), { dx, dy })
@@ -17,8 +18,7 @@ const energy = (balls) => balls.reduce((s, b) => s + (b.dx ** 2 + b.dy ** 2) / 2
 
 describe('ball-ball collisions', () => {
   it('transfers all velocity in a head-on hit without deviation', () => {
-    const physics = new Physics(config, table, seeded(1))
-    physics.sigma = 0
+    const physics = new Physics(deterministic, table, seeded(1))
     const a = ball(300, 200, 5, 0)
     const b = ball(330, 200)
     for (let i = 0; i < 10; i++) physics.step([a, b])
@@ -27,18 +27,16 @@ describe('ball-ball collisions', () => {
   })
 
   it('scales the transferred impulse with the impact speed', () => {
-    const physics = new Physics(config, table, seeded(1))
-    physics.sigma = 0
+    const physics = new Physics(deterministic, table, seeded(1))
     const a = ball(300, 200, 1, 0)
     const b = ball(325, 200)
     for (let i = 0; i < 40; i++) physics.step([a, b])
     expect(b.dx).toBeCloseTo(1, 6)
   })
 
-  it.each([0.1, 0.8, Math.PI / 2])('conserves momentum and energy with sigma %f', (sigma) => {
+  it.each([0.25, 1, 3])('conserves momentum and energy with deviation scale %f', (scale) => {
     const rng = seeded(7)
-    const physics = new Physics(config, table, rng)
-    physics.sigma = sigma
+    const physics = new Physics({ ...config, deviationScale: scale }, table, rng)
     for (let trial = 0; trial < 200; trial++) {
       const a = ball(400, 200, (rng() - 0.5) * 10, (rng() - 0.5) * 10)
       const b = ball(
@@ -59,8 +57,7 @@ describe('ball-ball collisions', () => {
   })
 
   it('does not let a fast ball jump over another one', () => {
-    const physics = new Physics(config, table, seeded(1))
-    physics.sigma = 0
+    const physics = new Physics(deterministic, table, seeded(1))
     const a = ball(200, 200, 21, 0)
     const b = ball(215, 200)
     physics.step([a, b])
@@ -69,8 +66,7 @@ describe('ball-ball collisions', () => {
   })
 
   it('resolves each pair once', () => {
-    const physics = new Physics(config, table, seeded(1))
-    physics.sigma = 0
+    const physics = new Physics(deterministic, table, seeded(1))
     const a = ball(300, 200, 2, 0)
     const b = ball(318, 200, -2, 0)
     physics.step([a, b])
@@ -134,5 +130,65 @@ describe('pockets and friction', () => {
     const b = ball(400, 200, 0.09, 0.09) // speed 0.127: each axis alone is below 0.1
     physics.step([b])
     expect(b.isMoving).toBe(true)
+  })
+})
+
+describe('collision deviation', () => {
+  it('derives sigma from the speed: 0 at rest, pi/2 at full power, scaled by the setting', () => {
+    const physics = new Physics(config, table)
+    const full = Math.hypot(config.maxVelocity, config.maxVelocity)
+    expect(physics.sigmaFor(0)).toBe(0)
+    expect(physics.sigmaFor(full)).toBeCloseTo(Math.PI / 2)
+    expect(physics.sigmaFor(full / 2)).toBeCloseTo(Math.PI / 4)
+    expect(physics.sigmaFor(full * 5)).toBeCloseTo(Math.PI / 2) // capped
+    expect(new Physics({ ...config, deviationScale: 2 }, table).sigmaFor(full / 2)).toBeCloseTo(
+      Math.PI / 2,
+    )
+  })
+
+  const struckAngleSpread = (speed) => {
+    const physics = new Physics(config, table, seeded(11))
+    const angles = []
+    for (let i = 0; i < 3000; i++) {
+      const a = ball(300, 200, speed, 0)
+      const b = ball(319, 200)
+      physics.step([a, b])
+      angles.push(Math.atan2(b.dy, b.dx))
+    }
+    const mean = angles.reduce((s, x) => s + x, 0) / angles.length
+    return Math.sqrt(angles.reduce((s, x) => s + (x - mean) ** 2, 0) / angles.length)
+  }
+
+  it('is random for every collision and grows with the impact speed', () => {
+    const slow = struckAngleSpread(2)
+    const fast = struckAngleSpread(12)
+    expect(slow).toBeGreaterThan(0.05)
+    expect(fast).toBeGreaterThan(slow * 2)
+  })
+
+  it.each([0, 6, 12, 16, 19, 19.9])(
+    'keeps the random tilt in more than 99%% of hits (impact offset %f)',
+    (offset) => {
+      const rng = seeded(21)
+      const alpha = Math.asin(offset / 20) // angle between velocity and line of centres
+      const normal = { x: Math.cos(alpha), y: Math.sin(alpha) }
+      const approach = (axis) => -(axis.x * 1) // velocity (1, 0) towards the target
+      let discarded = 0
+      const trials = 20000
+      for (let i = 0; i < trials; i++) {
+        if (!chooseCollisionAxis(normal, approach, Math.PI / 2, rng).tilted) discarded++
+      }
+      expect(discarded / trials).toBeLessThan(0.01)
+    },
+  )
+
+  it('keeps every tilted axis a real hit', () => {
+    const rng = seeded(5)
+    const normal = { x: Math.cos(1.2), y: Math.sin(1.2) }
+    const approach = (axis) => -axis.x
+    for (let i = 0; i < 5000; i++) {
+      const { axis, tilted } = chooseCollisionAxis(normal, approach, 1.5, rng)
+      if (tilted) expect(approach(axis)).toBeLessThan(0)
+    }
   })
 })

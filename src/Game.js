@@ -1,6 +1,6 @@
 import { Ball } from './Ball.js'
 import { BALL_SETUP, DEFAULTS } from './config.js'
-import { rotate, sampleDeviation, scaleRange } from './math.js'
+import { rotate, sampleDeviation } from './math.js'
 import { Physics } from './Physics.js'
 import { Table } from './Table.js'
 
@@ -25,7 +25,6 @@ export class Game {
     this.whiteBall = this.balls[0]
     this.whiteInGame = true
     this.result = null // 'won' | 'lost' once the black ball is pocketed
-    this.physics.sigma = this.config.defaultSigma
   }
 
   get areBallsAtRest() {
@@ -74,10 +73,9 @@ export class Game {
     const speed = Math.hypot(dx, dy)
     if (speed < this.config.stopThreshold) return // too weak to move the ball
 
-    const maxSpeed = Math.hypot(this.config.maxVelocity, this.config.maxVelocity)
-    this.physics.sigma = scaleRange(speed, 0, maxSpeed, 0, Math.PI / 2)
+    const sigma = this.physics.sigmaFor(speed)
 
-    const deviated = rotate(dx, dy, sampleDeviation(this.physics.sigma, this.rng))
+    const deviated = rotate(dx, dy, sampleDeviation(sigma, this.rng))
     ball.dx = deviated.x
     ball.dy = deviated.y
   }

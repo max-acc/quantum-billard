@@ -1,13 +1,39 @@
 import { rotate, sampleDeviation } from './math.js'
 
+// A tilted collision axis must still be a hit; re-draw the angle until it is.
+// Falling back to the true axis after this many tries happens in well under 1% of hits.
+const MAX_TILT_ATTEMPTS = 10
+
+/**
+ * Picks the axis a collision acts along: the line of centres `normal`, tilted by a
+ * random angle of width `sigma`. `approach(axis)` is the closing speed along an axis
+ * (negative while the balls approach).
+ * @returns {{ axis: {x: number, y: number}, tilted: boolean }}
+ */
+export function chooseCollisionAxis(normal, approach, sigma, rng = Math.random) {
+  for (let attempt = 0; attempt < MAX_TILT_ATTEMPTS; attempt++) {
+    const axis = rotate(normal.x, normal.y, sampleDeviation(sigma, rng))
+    if (approach(axis) < 0) return { axis, tilted: true }
+  }
+  return { axis: normal, tilted: false }
+}
+
 /** Advances the simulation by one fixed step and reports pocketed balls. */
 export class Physics {
   constructor(config, table, rng = Math.random) {
     this.config = config
     this.table = table
     this.rng = rng
-    // Width of the angular deviation of collisions; updated on every shot.
-    this.sigma = config.defaultSigma
+  }
+
+  /**
+   * Width (radians) of the random angular deviation for something moving at `speed`:
+   * linear from 0 at rest to pi/2 at the maximum shot speed, times `deviationScale`.
+   */
+  sigmaFor(speed) {
+    const { maxVelocity, deviationScale } = this.config
+    const maxSpeed = Math.hypot(maxVelocity, maxVelocity)
+    return Math.min(speed / maxSpeed, 1) * (Math.PI / 2) * deviationScale
   }
 
   /** @returns {Ball[]} balls that fell into a pocket during this step */
@@ -107,8 +133,9 @@ export class Physics {
     const approach = (n) => (b.dx - a.dx) * n.x + (b.dy - a.dy) * n.y
     if (approach(normal) >= 0) return // already separating
 
-    let axis = rotate(normal.x, normal.y, sampleDeviation(this.sigma, this.rng))
-    if (approach(axis) >= 0) axis = normal // a tilt must never turn the hit into a miss
+    // The deviation depends on how hard this very collision is.
+    const sigma = this.sigmaFor(-approach(normal))
+    const { axis } = chooseCollisionAxis(normal, approach, sigma, this.rng)
 
     const impulse = (-(1 + restitution) * approach(axis)) / 2
     a.dx -= impulse * axis.x

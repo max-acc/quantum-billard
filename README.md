@@ -33,9 +33,9 @@ p(x) = G(x; sigma) + (1 - erf(pi / (sqrt(2) * sigma))) / (2 * pi)
 G(x; sigma) = exp(-x^2 / (2 * sigma^2)) / sqrt(2 * pi * sigma^2)
 ```
 
-a Gaussian around the aimed direction plus a uniform offset carrying the Gaussian mass that falls outside `[-pi, pi]`, so `p` integrates to exactly 1. Samples are drawn exactly: with the probability of the uniform part draw uniformly, otherwise draw from the Gaussian restricted to `[-pi, pi]`. The width `sigma` is mapped linearly from the shot speed to `[0, pi/2]`.
+a Gaussian around the aimed direction plus a uniform offset carrying the Gaussian mass that falls outside `[-pi, pi]`, so `p` integrates to exactly 1. Samples are drawn exactly: with the probability of the uniform part draw uniformly, otherwise draw from the Gaussian restricted to `[-pi, pi]`. The width `sigma` is mapped linearly from the speed to `[0, pi/2]` and multiplied by the `deviationScale` setting.
 
-Ball-ball collisions are elastic hits of equal masses. The collision axis is tilted by an angle drawn from the same distribution (using the `sigma` of the last shot) and the impulse acts along that axis, so momentum and kinetic energy stay conserved. See [`src/math.js`](src/math.js) and [`src/Physics.js`](src/Physics.js).
+Ball-ball collisions are elastic hits of equal masses. The collision axis is tilted by an angle drawn from the same distribution, with a `sigma` computed for each collision from the speed at which the balls hit each other (0 at rest, `pi/2` at full shot power). The impulse acts along the tilted axis, so momentum and kinetic energy stay conserved. If a tilt would turn the hit into a miss, the angle is drawn again. See [`src/math.js`](src/math.js) and [`src/Physics.js`](src/Physics.js).
 
 The simulation runs in fixed 60 Hz steps, so the game plays the same on every display. Fast balls are moved in sub-steps so they cannot pass through each other.
 

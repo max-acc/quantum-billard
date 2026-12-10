@@ -35,10 +35,6 @@ export function deviationDensity(x, sigma) {
   return gaussian(x, sigma) + (1 - massInside(sigma)) / (2 * Math.PI)
 }
 
-export function scaleRange(value, inMin, inMax, outMin, outMax) {
-  return ((value - inMin) * (outMax - outMin)) / (inMax - inMin) + outMin
-}
-
 /** Standard normal sample (Box-Muller). */
 function standardNormal(rng) {
   const u = 1 - rng() // (0, 1], avoids log(0)

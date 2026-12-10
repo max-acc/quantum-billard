@@ -11,8 +11,9 @@ export const DEFAULTS = Object.freeze({
   maxVelocity: 15,
   shotScale: 10,
   whiteStart: { x: 100 },
-  // Standard deviation of the angular deviation used before any shot was made.
-  defaultSigma: Math.PI / 8,
+  // Multiplies the width of the random angular deviation of shots and collisions
+  // (0 = deterministic). Meant to become a user setting.
+  deviationScale: 1,
 })
 
 export const BALL_SETUP = Object.freeze([
