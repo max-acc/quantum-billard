@@ -58,3 +58,10 @@ describe('rotate', () => {
     expect(r.y).toBeCloseTo(1)
   })
 })
+
+describe('sampleDeviation with a degenerate random source', () => {
+  it('terminates and stays inside [-pi, pi]', () => {
+    const angle = sampleDeviation(Math.PI / 2, () => 0.999999)
+    expect(Math.abs(angle)).toBeLessThanOrEqual(Math.PI)
+  })
+})
