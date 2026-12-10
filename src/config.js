@@ -8,7 +8,9 @@ export const DEFAULTS = Object.freeze({
   restitution: 1, // ball-ball
   wallRestitution: 1,
   stopThreshold: 0.1,
-  maxVelocity: 15,
+  // Maximum shot speed, the same in every direction (the former per-axis limit of 15 reached
+  // this value on the diagonal).
+  maxVelocity: 15 * Math.SQRT2,
   shotScale: 10,
   whiteStart: { x: 100 },
   // Multiplies the width of the random angular deviation of shots and collisions
