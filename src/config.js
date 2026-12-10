@@ -3,7 +3,10 @@ export const DEFAULTS = Object.freeze({
   table: { width: 800, height: 400, color: '#155843' },
   pocketRadius: 15,
   ballRadius: 10,
+  // Velocity factor per fixed simulation step (see FIXED_STEP in Game.js).
   friction: Math.sqrt(0.99),
+  restitution: 1, // ball-ball
+  wallRestitution: 1,
   stopThreshold: 0.1,
   maxVelocity: 15,
   shotScale: 10,
