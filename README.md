@@ -23,6 +23,31 @@ Then open the URL Vite prints.
 - If the white ball is pocketed it respawns once everything has stopped.
 - When the game ends, click to rack the balls again.
 
+## Settings
+
+The **Settings** button (top right) opens a panel that slides in from the right. Everything is applied live and remembered in the browser; _Reset to defaults_ restores the original values.
+
+- **Physics:** friction, ball and cushion bounciness, maximum shot speed, pull distance per speed
+- **Quantum:** randomness of shots and collisions (0 = classic billiards), the quantum effects below and a cone showing the spread of the shot you are about to take
+- **Gravity:** gravity wells and attraction between balls
+- **Table:** ball and pocket size
+- **Display:** aim line
+
+New settings are one entry in [`src/settings/schema.js`](src/settings/schema.js); the panel is generated from that list.
+
+## Quantum effects
+
+All of them are off by default and can be switched on in the settings.
+
+- **Quantum tunneling:** when two balls meet, or a ball meets a cushion, it may pass through instead of bouncing. Through a cushion the ball re-emerges on the opposite side. The chance is the textbook barrier transmission `T = exp(-2 * kappa * w)` with `kappa = sqrt(2 * (V - E)) / hbar`, where `E` is the kinetic energy, `V` the energy of a full-power shot and `w` the ball diameter, so fast balls tunnel far more often. A blue ring marks the two places involved.
+- **Wave-packet cloud:** a moving ball is drawn as a probability cloud whose width grows like a free wave packet, `sigma(t) = sigma0 * sqrt(1 + (t / tau)^2)`, and collapses to a sharp ball whenever it hits a ball or cushion or is shot.
+- **Heisenberg mode:** direction and power cannot both be sharp. A shot whose direction is uncertain by `sigma` gets a relative power uncertainty of `constant / sigma` (at most 60 %), so gentle shots with a precise direction have an uncertain power. The aim cone shows the band of possible speeds.
+- **Impact deviations:** at every hit the classic direction (dashed), the direction actually used (solid) and the one-sigma cone the angle was drawn from are shown for about a second. This makes the randomness visible.
+
+## Gravity
+
+Not a quantum effect, but it bends the paths of the balls. Turn on _Gravity wells_ in the settings, press _Place an attractor_ or _Place a repeller_ and click the table (up to six wells; right-click a well to remove it). A well accelerates every ball by the softened gravity `a = G * d / (|d|^2 + eps^2)^(3/2)`, which points at the well, falls off like `1/r^2` and is zero at the centre, so balls can fall in and settle there. A resting ball stays put while the pull is below the stop threshold, like static friction. While you aim, the dashed line follows the curve the ball would take. _Balls attract each other_ adds the same pull between all balls.
+
 ## The math
 
 The angular deviation `x` of a shot, in `[-pi, pi]`, follows
@@ -46,16 +71,21 @@ Pocket every coloured ball, then the black ball, to win. Sinking the black ball 
 ## Project structure
 
 ```
-index.html          entry point
+index.html            entry point
 src/
-  main.js           bootstrap and game loop
-  config.js         tunable values and initial ball layout
-  Game.js           game state, shooting, white ball respawn
-  Physics.js        movement, friction, pockets, collisions
-  Renderer.js       canvas rendering (table, balls, cue)
-  Input.js          cursor tracking and shooting
-  math.js           erf, gaussian, deviation sampling
-.github/workflows/  CI and deployment
+  main.js             bootstrap and game loop
+  config.js           static values and the defaults derived from the settings schema
+  Game.js             game state, shooting, wells, white ball respawn, rules
+  Physics.js          movement, friction, gravity, pockets, collisions, tunneling
+  Renderer.js         canvas rendering (table, balls, cue, aim helpers)
+  effects.js          drawing of the quantum effects and the wells
+  Input.js            cursor tracking, shooting and placing wells
+  math.js             erf, gaussian, deviation sampling
+  quantum.js          tunneling probability, packet spreading, uncertainty
+  gravity.js          softened gravity and well potential
+  settings/           settings schema and the persistent settings store
+  ui/                 the settings panel
+.github/workflows/    CI and deployment
 ```
 
 ## Development
@@ -77,8 +107,6 @@ src/
 
 ## Roadmap
 
-- Extendable settings menu ([#4](../../issues/4))
-- More quantum effects such as tunneling ([#5](../../issues/5))
 - Info page explaining the effects and their math ([#8](../../issues/8))
 
 ## License

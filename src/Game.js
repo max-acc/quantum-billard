@@ -1,7 +1,9 @@
 import { Ball } from './Ball.js'
 import { BALL_SETUP, DEFAULTS } from './config.js'
-import { rotate, sampleDeviation } from './math.js'
+import { rotate, sampleDeviation, standardNormal } from './math.js'
+import { MAX_WELLS } from './gravity.js'
 import { Physics } from './Physics.js'
+import { relativeSpeedUncertainty } from './quantum.js'
 import { Table } from './Table.js'
 
 /** The simulation advances in fixed steps of this many ms, independent of the display rate. */
@@ -13,8 +15,15 @@ export class Game {
   constructor(config = DEFAULTS, rng = Math.random) {
     this.config = config
     this.rng = rng
-    this.table = new Table(config.table, config.pocketRadius)
+    this.table = new Table(config.table, config)
     this.physics = new Physics(config, this.table, rng)
+    /** Receives the physics events (collisions, tunneling) for visual effects. */
+    this.onEvent = null
+    this.physics.onEvent = (event) => this.onEvent?.(event)
+    /** Gravity wells { id, x, y, sign }; they stay when the balls are racked again. */
+    this.wells = []
+    this.physics.wells = this.wells
+    this.nextWellId = 1
     this.accumulator = 0
     this.reset()
   }
@@ -25,6 +34,41 @@ export class Game {
     this.whiteBall = this.balls[0]
     this.whiteInGame = true
     this.result = null // 'won' | 'lost' once the black ball is pocketed
+    this.physics.reset()
+  }
+
+  /**
+   * Places a well on the table (`sign` +1 attracts, -1 repels).
+   * @returns {boolean} false if the position is off the table or the limit is reached
+   */
+  addWell(x, y, sign) {
+    const { width, height } = this.table
+    if (this.wells.length >= MAX_WELLS || x < 0 || x > width || y < 0 || y > height) return false
+    this.wells.push({ id: this.nextWellId++, x, y, sign: sign >= 0 ? 1 : -1 })
+    return true
+  }
+
+  /** The well closest to (x, y) within `radius`, or null. */
+  wellAt(x, y, radius = 18) {
+    let best = null
+    let bestDistance = radius
+    for (const well of this.wells) {
+      const distance = Math.hypot(well.x - x, well.y - y)
+      if (distance <= bestDistance) {
+        best = well
+        bestDistance = distance
+      }
+    }
+    return best
+  }
+
+  removeWell(well) {
+    const index = this.wells.indexOf(well)
+    if (index >= 0) this.wells.splice(index, 1)
+  }
+
+  clearWells() {
+    this.wells.length = 0 // keep the array: the physics shares it
   }
 
   get areBallsAtRest() {
@@ -73,11 +117,29 @@ export class Game {
     const speed = Math.hypot(dx, dy)
     if (speed < this.config.stopThreshold) return // too weak to move the ball
 
-    const sigma = this.physics.sigmaFor(speed)
+    const { sigma, relativeSpeed } = this.shotUncertainty(speed)
 
     const deviated = rotate(dx, dy, sampleDeviation(sigma, this.rng))
-    ball.dx = deviated.x
-    ball.dy = deviated.y
+    let factor = 1
+    if (relativeSpeed > 0) factor = Math.max(0, 1 + standardNormal(this.rng) * relativeSpeed)
+    // The extra uncertainty may push the speed over the limit, but never past it.
+    factor = Math.min(factor, this.config.maxVelocity / speed)
+
+    ball.dx = deviated.x * factor
+    ball.dy = deviated.y * factor
+    ball.sinceMeasured = 0
+  }
+
+  /**
+   * How uncertain a shot at `speed` is: `sigma` is the width of the random direction
+   * (radians); with Heisenberg mode `relativeSpeed` is the relative width of the speed.
+   */
+  shotUncertainty(speed) {
+    const sigma = this.physics.sigmaFor(speed)
+    const relativeSpeed = this.config.heisenberg
+      ? relativeSpeedUncertainty(sigma, this.config.heisenbergConstant)
+      : 0
+    return { sigma, relativeSpeed }
   }
 
   /**

@@ -1,3 +1,14 @@
+import {
+  IMPACT_FAN_MS,
+  TUNNEL_RING_MS,
+  cloudWidth,
+  drawCloud,
+  drawImpactFan,
+  drawSpeedBand,
+  drawTunnelRing,
+  drawWell,
+} from './effects.js'
+
 const RAIL = 40 // wooden rail width around the playing surface, in table units
 
 const PALETTE = {
@@ -22,6 +33,8 @@ export class Renderer {
     this.logicalWidth = game.table.width + RAIL * 2
     this.logicalHeight = game.table.height + RAIL * 2
     this.aimState = null
+    this.placing = null // { x, y, sign }: preview of a well that is about to be placed
+    this.effects = [] // short-lived animations: { type, born, duration, ... }
 
     new ResizeObserver(() => this.#resize()).observe(canvas)
     window.addEventListener('resize', () => this.#resize())
@@ -37,6 +50,27 @@ export class Renderer {
     }
   }
 
+  /** Starts the animation for a physics event, if its effect is switched on. */
+  addEffect(event) {
+    const { config } = this.game
+    if (event.type === 'collision' && config.showImpactFan) {
+      this.effects.push({ ...event, born: performance.now(), duration: IMPACT_FAN_MS })
+    } else if (event.type === 'tunnel') {
+      this.effects.push({ ...event, born: performance.now(), duration: TUNNEL_RING_MS })
+    }
+  }
+
+  /** Forces a full repaint on the next draw (call after settings changed). */
+  invalidate() {
+    this.sceneKey = null
+    this.cueKey = undefined
+  }
+
+  /** Sets (or clears with null) the preview of a well that follows the cursor. */
+  setPlacing(placing) {
+    this.placing = placing
+  }
+
   /** Sets (or clears with null) the aiming overlay: { aim, power }. */
   setAim(aimState) {
     this.aimState = aimState
@@ -44,10 +78,14 @@ export class Renderer {
 
   /** Repaints what changed since the last call; `force` repaints everything (after a resize). */
   draw(force = false) {
+    const now = performance.now()
+    this.effects = this.effects.filter((effect) => now - effect.born < effect.duration)
+
     const sceneKey = this.#sceneKey()
-    if (force || !sameKey(sceneKey, this.sceneKey)) {
+    // Animations repaint the table every frame until they are over.
+    if (force || this.effects.length > 0 || !sameKey(sceneKey, this.sceneKey)) {
       this.sceneKey = sceneKey
-      this.#drawScene()
+      this.#drawScene(now)
     }
     this.#drawCue(force)
   }
@@ -56,10 +94,12 @@ export class Renderer {
     const { balls, result } = this.game
     const key = [result, this.aimState?.aim.x, this.aimState?.aim.y, this.aimState?.power]
     for (const ball of balls) key.push(ball.x, ball.y)
+    for (const well of this.game.wells) key.push(well.x, well.y, well.sign)
+    key.push(this.placing?.x, this.placing?.y, this.placing?.sign)
     return key
   }
 
-  #drawScene() {
+  #drawScene(now = performance.now()) {
     const { ctx } = this
     ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0)
     ctx.clearRect(0, 0, this.logicalWidth, this.logicalHeight)
@@ -69,8 +109,11 @@ export class Renderer {
     ctx.translate(RAIL, RAIL)
     this.#drawFelt()
     this.#drawPockets()
-    if (this.aimState) this.#drawAimLine()
+    if (this.game.config.gravity) this.#drawWells()
+    if (this.aimState && this.game.config.showAimSpread) this.#drawAimSpread()
+    if (this.aimState && this.game.config.showAimLine) this.#drawAimLine()
     this.#drawBalls()
+    this.#drawEffects(now)
     if (this.aimState) this.#drawPowerMeter()
     if (this.game.result) this.#drawResult()
     ctx.restore()
@@ -114,18 +157,41 @@ export class Renderer {
 
   #drawBalls() {
     const { ctx } = this
-    const r = this.game.config.ballRadius
-    for (const ball of this.game.balls) {
+    const { config, balls } = this.game
+    const r = config.ballRadius
+    for (const ball of balls) {
+      const color = PALETTE[ball.color] ?? ball.color
+      const opacity = config.waveCloud
+        ? drawCloud(ctx, ball, color, r, cloudWidth(ball, r, config.cloudSpread))
+        : 1
+
+      ctx.save()
+      ctx.globalAlpha = opacity
       ctx.beginPath()
       ctx.arc(ball.x, ball.y, r, 0, Math.PI * 2)
-      ctx.fillStyle = PALETTE[ball.color] ?? ball.color
+      ctx.fillStyle = color
       ctx.fill()
+      ctx.restore()
+    }
+  }
+
+  #drawWells() {
+    for (const well of this.game.wells) drawWell(this.ctx, well)
+    if (this.placing) drawWell(this.ctx, this.placing, 0.55)
+  }
+
+  #drawEffects(now) {
+    const { ctx } = this
+    for (const effect of this.effects) {
+      const age = (now - effect.born) / effect.duration
+      if (effect.type === 'collision') drawImpactFan(ctx, effect, age)
+      else drawTunnelRing(ctx, effect, age, this.game.config.ballRadius)
     }
   }
 
   #drawAimLine() {
     const { ctx } = this
-    const { whiteBall, config } = this.game
+    const { whiteBall, config, physics, wells } = this.game
     const { aim, power } = this.aimState
     const length = Math.hypot(aim.x, aim.y) || 1
     const dir = { x: -aim.x / length, y: -aim.y / length }
@@ -137,10 +203,47 @@ export class Renderer {
     ctx.lineWidth = 2
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)'
     ctx.beginPath()
-    ctx.moveTo(whiteBall.x + dir.x * start, whiteBall.y + dir.y * start)
-    ctx.lineTo(whiteBall.x + dir.x * end, whiteBall.y + dir.y * end)
+    if (config.gravity && wells.length > 0) {
+      // The wells bend the path, so show the curve the ball would follow.
+      const { dx, dy } = this.game.previewShot(aim)
+      const path = physics.predictPath(whiteBall.x, whiteBall.y, dx, dy, end)
+      path.forEach((point, i) =>
+        i === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y),
+      )
+    } else {
+      ctx.moveTo(whiteBall.x + dir.x * start, whiteBall.y + dir.y * start)
+      ctx.lineTo(whiteBall.x + dir.x * end, whiteBall.y + dir.y * end)
+    }
     ctx.stroke()
     ctx.restore()
+  }
+
+  /** Cone of directions the shot may take: 1 sigma (darker) and 2 sigma (lighter). */
+  #drawAimSpread() {
+    const { ctx } = this
+    const { whiteBall, config } = this.game
+    const { aim, power } = this.aimState
+    const heading = Math.atan2(-aim.y, -aim.x)
+    const radius = config.ballRadius + 44 + power * 140
+    const { sigma, relativeSpeed } = this.game.shotUncertainty(power * config.maxVelocity)
+    if (sigma <= 0) return
+
+    for (const [spread, alpha] of [
+      [2 * sigma, 0.1],
+      [sigma, 0.18],
+    ]) {
+      ctx.beginPath()
+      if (spread >= Math.PI) {
+        ctx.arc(whiteBall.x, whiteBall.y, radius, 0, Math.PI * 2)
+      } else {
+        ctx.moveTo(whiteBall.x, whiteBall.y)
+        ctx.arc(whiteBall.x, whiteBall.y, radius, heading - spread, heading + spread)
+        ctx.closePath()
+      }
+      ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`
+      ctx.fill()
+    }
+    if (relativeSpeed > 0) drawSpeedBand(ctx, whiteBall, heading, sigma, radius, relativeSpeed)
   }
 
   #drawCue(force) {

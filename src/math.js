@@ -35,8 +35,10 @@ export function deviationDensity(x, sigma) {
   return gaussian(x, sigma) + (1 - massInside(sigma)) / (2 * Math.PI)
 }
 
+const MAX_SAMPLE_ATTEMPTS = 1000
+
 /** Standard normal sample (Box-Muller). */
-function standardNormal(rng) {
+export function standardNormal(rng) {
   const u = 1 - rng() // (0, 1], avoids log(0)
   const v = rng()
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v)
@@ -51,10 +53,13 @@ export function sampleDeviation(sigma, rng = Math.random) {
   if (!(sigma > 0)) return 0
 
   if (rng() < 1 - massInside(sigma)) return (rng() * 2 - 1) * Math.PI
-  for (;;) {
-    const angle = standardNormal(rng) * sigma
+  // Rejection sampling; the limit only matters for a degenerate random source.
+  let angle = 0
+  for (let attempt = 0; attempt < MAX_SAMPLE_ATTEMPTS; attempt++) {
+    angle = standardNormal(rng) * sigma
     if (Math.abs(angle) <= Math.PI) return angle
   }
+  return Math.max(-Math.PI, Math.min(Math.PI, angle))
 }
 
 export function rotate(vx, vy, angle) {
