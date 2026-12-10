@@ -1,4 +1,5 @@
 import { standardNormal } from './math.js'
+import { WELL_SOFTENING } from './gravity.js'
 import { packetSpread } from './quantum.js'
 
 // Drawing helpers for the quantum effects. Everything is flat colours, no gradients.
@@ -112,4 +113,35 @@ function line(ctx, angle, length) {
   ctx.moveTo(0, 0)
   ctx.lineTo(Math.cos(angle) * length, Math.sin(angle) * length)
   ctx.stroke()
+}
+
+const WELL_COLORS = { attract: '#a78bfa', repel: '#fb923c' }
+
+/** A gravity well: a dot, a ring at its softening radius and faint field rings (dashed = repels). */
+export function drawWell(ctx, well, alpha = 1) {
+  const color = well.sign > 0 ? WELL_COLORS.attract : WELL_COLORS.repel
+  ctx.save()
+  ctx.globalAlpha = alpha
+
+  ctx.lineWidth = 1
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)'
+  for (const factor of [2.4, 3.6, 4.8]) {
+    ctx.beginPath()
+    ctx.arc(well.x, well.y, WELL_SOFTENING * factor, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+
+  ctx.lineWidth = 2
+  ctx.strokeStyle = color
+  ctx.setLineDash(well.sign > 0 ? [] : [4, 4])
+  ctx.beginPath()
+  ctx.arc(well.x, well.y, WELL_SOFTENING, 0, Math.PI * 2)
+  ctx.stroke()
+
+  ctx.setLineDash([])
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.arc(well.x, well.y, 7, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
 }

@@ -3,9 +3,15 @@
  * settings schema; the panel only shows and edits `settings`, it knows no setting by name.
  */
 export class SettingsPanel {
-  constructor(parent, settings) {
+  /**
+   * `actions` maps the id of a schema 'action' item to { run, isActive?, isDisabled? };
+   * call `refresh()` when the result of isActive/isDisabled may have changed.
+   */
+  constructor(parent, settings, actions = {}) {
     this.settings = settings
+    this.actions = actions
     this.controls = new Map() // key -> { item, input, output, row }
+    this.buttons = new Map() // action id -> { item, button }
 
     this.toggle = el('button', 'settings-toggle', 'Settings')
     this.toggle.type = 'button'
@@ -60,6 +66,12 @@ export class SettingsPanel {
       input.disabled = disabled
       row.classList.toggle('disabled', disabled)
     }
+    for (const { item, button } of this.buttons.values()) {
+      const handler = this.actions[item.id]
+      const off = item.dependsOn ? !this.settings.get(item.dependsOn) : false
+      button.disabled = off || !handler || Boolean(handler.isDisabled?.())
+      if (handler?.isActive) button.setAttribute('aria-pressed', String(handler.isActive()))
+    }
     this.reset.disabled = this.settings.isDefault()
   }
 
@@ -70,7 +82,19 @@ export class SettingsPanel {
     return section
   }
 
+  #buildAction(item) {
+    const button = el('button', 'setting-action', item.label)
+    button.type = 'button'
+    button.addEventListener('click', () => {
+      this.actions[item.id]?.run()
+      this.refresh()
+    })
+    this.buttons.set(item.id, { item, button })
+    return button
+  }
+
   #buildRow(item) {
+    if (item.type === 'action') return this.#buildAction(item)
     const row = el('div', `setting setting-${item.type}`)
     const id = `setting-${item.key}`
     const label = el('label', 'setting-label', item.label)

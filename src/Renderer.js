@@ -6,6 +6,7 @@ import {
   drawImpactFan,
   drawSpeedBand,
   drawTunnelRing,
+  drawWell,
 } from './effects.js'
 
 const RAIL = 40 // wooden rail width around the playing surface, in table units
@@ -32,6 +33,7 @@ export class Renderer {
     this.logicalWidth = game.table.width + RAIL * 2
     this.logicalHeight = game.table.height + RAIL * 2
     this.aimState = null
+    this.placing = null // { x, y, sign }: preview of a well that is about to be placed
     this.effects = [] // short-lived animations: { type, born, duration, ... }
 
     new ResizeObserver(() => this.#resize()).observe(canvas)
@@ -64,6 +66,11 @@ export class Renderer {
     this.cueKey = undefined
   }
 
+  /** Sets (or clears with null) the preview of a well that follows the cursor. */
+  setPlacing(placing) {
+    this.placing = placing
+  }
+
   /** Sets (or clears with null) the aiming overlay: { aim, power }. */
   setAim(aimState) {
     this.aimState = aimState
@@ -87,6 +94,8 @@ export class Renderer {
     const { balls, result } = this.game
     const key = [result, this.aimState?.aim.x, this.aimState?.aim.y, this.aimState?.power]
     for (const ball of balls) key.push(ball.x, ball.y)
+    for (const well of this.game.wells) key.push(well.x, well.y, well.sign)
+    key.push(this.placing?.x, this.placing?.y, this.placing?.sign)
     return key
   }
 
@@ -100,6 +109,7 @@ export class Renderer {
     ctx.translate(RAIL, RAIL)
     this.#drawFelt()
     this.#drawPockets()
+    if (this.game.config.gravity) this.#drawWells()
     if (this.aimState && this.game.config.showAimSpread) this.#drawAimSpread()
     if (this.aimState && this.game.config.showAimLine) this.#drawAimLine()
     this.#drawBalls()
@@ -165,6 +175,11 @@ export class Renderer {
     }
   }
 
+  #drawWells() {
+    for (const well of this.game.wells) drawWell(this.ctx, well)
+    if (this.placing) drawWell(this.ctx, this.placing, 0.55)
+  }
+
   #drawEffects(now) {
     const { ctx } = this
     for (const effect of this.effects) {
@@ -176,7 +191,7 @@ export class Renderer {
 
   #drawAimLine() {
     const { ctx } = this
-    const { whiteBall, config } = this.game
+    const { whiteBall, config, physics, wells } = this.game
     const { aim, power } = this.aimState
     const length = Math.hypot(aim.x, aim.y) || 1
     const dir = { x: -aim.x / length, y: -aim.y / length }
@@ -188,8 +203,17 @@ export class Renderer {
     ctx.lineWidth = 2
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)'
     ctx.beginPath()
-    ctx.moveTo(whiteBall.x + dir.x * start, whiteBall.y + dir.y * start)
-    ctx.lineTo(whiteBall.x + dir.x * end, whiteBall.y + dir.y * end)
+    if (config.gravity && wells.length > 0) {
+      // The wells bend the path, so show the curve the ball would follow.
+      const { dx, dy } = this.game.previewShot(aim)
+      const path = physics.predictPath(whiteBall.x, whiteBall.y, dx, dy, end)
+      path.forEach((point, i) =>
+        i === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y),
+      )
+    } else {
+      ctx.moveTo(whiteBall.x + dir.x * start, whiteBall.y + dir.y * start)
+      ctx.lineTo(whiteBall.x + dir.x * end, whiteBall.y + dir.y * end)
+    }
     ctx.stroke()
     ctx.restore()
   }

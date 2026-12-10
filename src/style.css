@@ -170,3 +170,30 @@ canvas {
     padding-right: 356px;
   }
 }
+
+.setting-action {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+  padding: 7px 12px;
+  font: inherit;
+  color: var(--text);
+  background: #222;
+  border: 1px solid #444;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.setting-action:hover:not(:disabled) {
+  background: #2c2c2c;
+}
+
+.setting-action[aria-pressed='true'] {
+  border-color: #a78bfa;
+  background: #2a2540;
+}
+
+.setting-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
