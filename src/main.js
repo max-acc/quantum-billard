@@ -2,14 +2,19 @@ import './style.css'
 import { Game } from './Game.js'
 import { Input } from './Input.js'
 import { Renderer } from './Renderer.js'
+import { Settings } from './settings/Settings.js'
+import { SettingsPanel } from './ui/SettingsPanel.js'
 
 const canvas = document.getElementById('billiardTable')
 
 const overlay = document.getElementById('cueLayer')
 
-const game = new Game()
+const settings = new Settings()
+const game = new Game(settings.values)
 const renderer = new Renderer(canvas, overlay, game)
 const input = new Input(canvas, renderer, game)
+new SettingsPanel(document.body, settings)
+settings.subscribe(() => renderer.invalidate())
 
 let last = performance.now()
 

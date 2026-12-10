@@ -8,14 +8,15 @@ export class Input {
 
     document.addEventListener('mousemove', (event) => this.#track(event))
     document.addEventListener('click', (event) => {
+      if (isUi(event.target)) return
       this.#track(event)
       if (this.game.result) this.game.reset()
       else if (this.canAim) this.game.shoot(this.aim)
     })
-    document.addEventListener('touchstart', (event) => this.#track(event.touches[0]), {
+    document.addEventListener('touchstart', (event) => this.#track(event.touches[0], event), {
       passive: true,
     })
-    document.addEventListener('touchmove', (event) => this.#track(event.touches[0]), {
+    document.addEventListener('touchmove', (event) => this.#track(event.touches[0], event), {
       passive: true,
     })
   }
@@ -30,7 +31,17 @@ export class Input {
     return { x: this.cursor.x - whiteBall.x, y: this.cursor.y - whiteBall.y }
   }
 
-  #track({ clientX, clientY }) {
+  /** Follows the pointer, but not while it is over the settings UI. */
+  #track({ clientX, clientY, target }, event = null) {
+    if (isUi(event?.target ?? target)) {
+      this.cursor = null
+      return
+    }
     this.cursor = this.renderer.toTable(clientX, clientY)
   }
+}
+
+/** Elements marked with data-ui (the settings panel) must not aim or shoot. */
+function isUi(target) {
+  return target instanceof Element && target.closest('[data-ui]') !== null
 }

@@ -37,6 +37,12 @@ export class Renderer {
     }
   }
 
+  /** Forces a full repaint on the next draw (call after settings changed). */
+  invalidate() {
+    this.sceneKey = null
+    this.cueKey = undefined
+  }
+
   /** Sets (or clears with null) the aiming overlay: { aim, power }. */
   setAim(aimState) {
     this.aimState = aimState
@@ -69,7 +75,8 @@ export class Renderer {
     ctx.translate(RAIL, RAIL)
     this.#drawFelt()
     this.#drawPockets()
-    if (this.aimState) this.#drawAimLine()
+    if (this.aimState && this.game.config.showAimSpread) this.#drawAimSpread()
+    if (this.aimState && this.game.config.showAimLine) this.#drawAimLine()
     this.#drawBalls()
     if (this.aimState) this.#drawPowerMeter()
     if (this.game.result) this.#drawResult()
@@ -141,6 +148,33 @@ export class Renderer {
     ctx.lineTo(whiteBall.x + dir.x * end, whiteBall.y + dir.y * end)
     ctx.stroke()
     ctx.restore()
+  }
+
+  /** Cone of directions the shot may take: 1 sigma (darker) and 2 sigma (lighter). */
+  #drawAimSpread() {
+    const { ctx } = this
+    const { whiteBall, config, physics } = this.game
+    const { aim, power } = this.aimState
+    const heading = Math.atan2(-aim.y, -aim.x)
+    const radius = config.ballRadius + 44 + power * 140
+    const sigma = physics.sigmaFor(power * config.maxVelocity)
+    if (sigma <= 0) return
+
+    for (const [spread, alpha] of [
+      [2 * sigma, 0.1],
+      [sigma, 0.18],
+    ]) {
+      ctx.beginPath()
+      if (spread >= Math.PI) {
+        ctx.arc(whiteBall.x, whiteBall.y, radius, 0, Math.PI * 2)
+      } else {
+        ctx.moveTo(whiteBall.x, whiteBall.y)
+        ctx.arc(whiteBall.x, whiteBall.y, radius, heading - spread, heading + spread)
+        ctx.closePath()
+      }
+      ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`
+      ctx.fill()
+    }
   }
 
   #drawCue(force) {
