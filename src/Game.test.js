@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Ball } from './Ball.js'
 import { DEFAULTS } from './config.js'
 import { FIXED_STEP, Game } from './Game.js'
+import { MAX_WELLS } from './gravity.js'
 import { seeded } from './testUtils.js'
 
 const snapshot = (game) => game.balls.map((b) => [b.x, b.y, b.dx, b.dy])
@@ -225,5 +226,50 @@ describe('game events', () => {
     game.physics.passing.add('1:2')
     game.reset()
     expect(game.physics.passing.size).toBe(0)
+  })
+})
+
+describe('wells', () => {
+  it('adds, finds and removes wells', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    expect(game.addWell(400, 200, 1)).toBe(true)
+    expect(game.addWell(100, 100, -1)).toBe(true)
+    expect(game.wells.map((w) => w.sign)).toEqual([1, -1])
+    expect(game.wells[0].id).not.toBe(game.wells[1].id)
+
+    expect(game.wellAt(405, 195)).toBe(game.wells[0])
+    expect(game.wellAt(300, 300)).toBe(null)
+
+    game.removeWell(game.wells[0])
+    expect(game.wells).toHaveLength(1)
+    game.clearWells()
+    expect(game.wells).toHaveLength(0)
+  })
+
+  it('refuses wells off the table and beyond the limit', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    expect(game.addWell(-5, 100, 1)).toBe(false)
+    expect(game.addWell(100, 500, 1)).toBe(false)
+    for (let i = 0; i < MAX_WELLS; i++) expect(game.addWell(100 + i * 50, 200, 1)).toBe(true)
+    expect(game.addWell(50, 50, 1)).toBe(false)
+    expect(game.wells).toHaveLength(MAX_WELLS)
+  })
+
+  it('shares the wells with the physics, also after clearing, and keeps them on reset', () => {
+    const game = new Game({ ...DEFAULTS, gravity: true }, seeded(1))
+    game.addWell(300, 300, 1)
+    expect(game.physics.wells).toBe(game.wells)
+    game.reset()
+    expect(game.wells).toHaveLength(1)
+    game.clearWells()
+    expect(game.physics.wells).toHaveLength(0)
+  })
+
+  it('bends a shot while the game runs', () => {
+    const game = new Game({ ...DEFAULTS, gravity: true, gravityStrength: 1500 }, seeded(1))
+    game.balls = [Object.assign(game.whiteBall, { x: 150, y: 200, dx: 7, dy: 0 })]
+    game.addWell(400, 300, 1)
+    for (let i = 0; i < 40; i++) game.update(FIXED_STEP)
+    expect(game.whiteBall.dy).toBeGreaterThan(0.5)
   })
 })

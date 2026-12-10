@@ -1,5 +1,8 @@
 import { rotate, sampleDeviation } from './math.js'
+import { softenedPull, wellAcceleration } from './gravity.js'
 import { tunnelingProbability } from './quantum.js'
+
+const MAX_PREDICTED_STEPS = 600
 
 // Effective Planck constant of the tunneling effect (times the tunneling strength setting).
 const TUNNELING_HBAR = 330
@@ -34,6 +37,8 @@ export class Physics {
     this.onEvent = null
     // Pairs of balls currently passing through each other (they tunneled).
     this.passing = new Set()
+    /** Gravity wells { x, y, sign }; the game shares its own array here. */
+    this.wells = []
   }
 
   /** Forgets state that belongs to a running game (call when the balls are re-racked). */
@@ -84,6 +89,7 @@ export class Physics {
 
     const pocketed = []
     for (let s = 0; s < substeps; s++) {
+      this.#accelerate(balls, 1 / substeps)
       for (const ball of [...balls]) {
         ball.x += ball.dx / substeps
         ball.y += ball.dy / substeps
@@ -108,7 +114,104 @@ export class Physics {
       }
     }
 
+    // What gravity or a collision left over below the threshold does not count as moving.
+    for (const ball of balls) {
+      if (Math.hypot(ball.dx, ball.dy) < stopThreshold) ball.stop()
+    }
+
     return pocketed
+  }
+
+  /**
+   * Gravity from the wells and, optionally, between the balls changes the velocity.
+   * A resting ball only starts to move once the pull exceeds the stop threshold per step
+   * (like static friction), so it is not dragged around by a weak field.
+   */
+  #accelerate(balls, dt) {
+    const { gravity, gravityStrength, ballGravity, ballGravityStrength, ballRadius } = this.config
+    const useWells = gravity && this.wells.length > 0
+    if (!useWells && !ballGravity) return
+
+    const ax = new Array(balls.length).fill(0)
+    const ay = new Array(balls.length).fill(0)
+
+    if (useWells) {
+      balls.forEach((ball, i) => {
+        const pull = wellAcceleration(this.wells, ball.x, ball.y, gravityStrength)
+        ax[i] += pull.x
+        ay[i] += pull.y
+      })
+    }
+
+    if (ballGravity) {
+      for (let i = 0; i < balls.length; i++) {
+        for (let j = i + 1; j < balls.length; j++) {
+          const pull = softenedPull(
+            balls[j].x - balls[i].x,
+            balls[j].y - balls[i].y,
+            ballGravityStrength,
+            ballRadius * 2,
+          )
+          ax[i] += pull.x
+          ay[i] += pull.y
+          ax[j] -= pull.x
+          ay[j] -= pull.y
+        }
+      }
+    }
+
+    const limit = this.config.maxVelocity * 2 // keeps a ball falling into a strong well sane
+    balls.forEach((ball, i) => {
+      // Static friction: a ball at rest stays put while the pull is below the threshold.
+      if (!ball.isMoving && Math.hypot(ax[i], ay[i]) < this.config.stopThreshold) return
+      ball.dx += ax[i] * dt
+      ball.dy += ay[i] * dt
+      const speed = Math.hypot(ball.dx, ball.dy)
+      if (speed > limit) {
+        ball.dx *= limit / speed
+        ball.dy *= limit / speed
+      }
+    })
+  }
+
+  /**
+   * Path a lone ball would follow from `(x, y)` with velocity `(dx, dy)` under friction and
+   * the wells (no collisions, no randomness), for the aim preview. Ends after `maxLength`
+   * table units, when the ball stops or when it reaches a cushion.
+   */
+  predictPath(x, y, dx, dy, maxLength) {
+    const { friction, stopThreshold, ballRadius, gravity, gravityStrength } = this.config
+    const { width, height } = this.table
+    const keep = 1 - friction
+    const useWells = gravity && this.wells.length > 0
+    const points = [{ x, y }]
+    let travelled = 0
+
+    for (let step = 0; step < MAX_PREDICTED_STEPS && travelled < maxLength; step++) {
+      dx *= keep
+      dy *= keep
+      const speed = Math.hypot(dx, dy)
+      if (speed < stopThreshold) break
+
+      const substeps = Math.max(1, Math.ceil(speed / (ballRadius / 2)))
+      for (let s = 0; s < substeps; s++) {
+        if (useWells) {
+          const pull = wellAcceleration(this.wells, x, y, gravityStrength)
+          dx += pull.x / substeps
+          dy += pull.y / substeps
+        }
+        const mx = dx / substeps
+        const my = dy / substeps
+        x += mx
+        y += my
+        travelled += Math.hypot(mx, my)
+        if (x < ballRadius || x > width - ballRadius || y < ballRadius || y > height - ballRadius) {
+          return points
+        }
+        points.push({ x, y })
+      }
+    }
+    return points
   }
 
   #bounceOffWalls(ball) {

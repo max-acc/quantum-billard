@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Ball } from './Ball.js'
 import { DEFAULTS } from './config.js'
+import { WELL_SOFTENING, wellPotential } from './gravity.js'
 import { chooseCollisionAxis, Physics } from './Physics.js'
 import { Table } from './Table.js'
 import { seeded } from './testUtils.js'
@@ -344,5 +345,146 @@ describe('events and measurement', () => {
     rest.sinceMeasured = 99
     physics.step([rest])
     expect(rest.sinceMeasured).toBe(0)
+  })
+})
+
+describe('gravity wells', () => {
+  const free = new Table(config.table, { pocketRadius: 0 })
+  const gravityConfig = { ...config, gravity: true, gravityStrength: 800 }
+  const physicsWith = (wells, overrides = {}) => {
+    const physics = new Physics({ ...gravityConfig, ...overrides }, free, seeded(1))
+    physics.wells = wells
+    return physics
+  }
+  const well = (x, y, sign = 1) => ({ id: 1, x, y, sign })
+
+  it('bends the path of a moving ball towards an attractor', () => {
+    const physics = physicsWith([well(400, 300)])
+    const b = ball(200, 200, 6, 0)
+    for (let i = 0; i < 20; i++) physics.step([b])
+    expect(b.dy).toBeGreaterThan(0.3)
+    expect(b.y).toBeGreaterThan(200)
+  })
+
+  it('pushes a ball away from a repeller', () => {
+    const physics = physicsWith([well(400, 300, -1)])
+    const b = ball(200, 200, 6, 0)
+    for (let i = 0; i < 20; i++) physics.step([b])
+    expect(b.dy).toBeLessThan(-0.3)
+  })
+
+  it('does nothing while gravity is switched off', () => {
+    const physics = physicsWith([well(400, 300)], { gravity: false })
+    const b = ball(200, 200, 6, 0)
+    for (let i = 0; i < 20; i++) physics.step([b])
+    expect(b.dy).toBe(0)
+  })
+
+  it('keeps a ball on a circular orbit (energy and radius stay put)', () => {
+    const physics = physicsWith([well(400, 200)])
+    const r = 100
+    const speed = Math.sqrt((800 * r * r) / (r * r + WELL_SOFTENING * WELL_SOFTENING) ** 1.5) // v^2 = a * r for a circular orbit
+    const b = ball(400 + r, 200, 0, speed)
+    const energy = () =>
+      (b.dx ** 2 + b.dy ** 2) / 2 + wellPotential(Math.hypot(b.x - 400, b.y - 200), 800)
+    const e0 = energy()
+    for (let i = 0; i < 1500; i++) {
+      physics.step([b])
+      const radius = Math.hypot(b.x - 400, b.y - 200)
+      expect(Math.abs(radius - r)).toBeLessThan(3)
+    }
+    expect(Math.abs(energy() - e0) / Math.abs(e0)).toBeLessThan(0.02)
+  })
+
+  it('does not drag a resting ball with a weak pull, but sets it going with a strong one', () => {
+    const physics = physicsWith([well(400, 200)], { stopThreshold: 0.1 })
+    const far = ball(100, 200) // pull ~0.009 per step, below the stop threshold
+    const near = ball(430, 200) // pull ~0.4 per step
+    for (let i = 0; i < 10; i++) physics.step([far, near])
+    expect(far.isMoving).toBe(false)
+    expect(far.x).toBe(100)
+    expect(near.x).toBeLessThan(430)
+  })
+
+  it('lets a ball settle in the centre of a well with friction', () => {
+    const physics = physicsWith([well(400, 200)], { friction: 0.03, stopThreshold: 0.1 })
+    const b = ball(480, 200, 0, 1)
+    for (let i = 0; i < 4000; i++) physics.step([b])
+    expect(Math.hypot(b.x - 400, b.y - 200)).toBeLessThan(12)
+    expect(b.isMoving).toBe(false)
+  })
+
+  it('makes balls attract each other with equal and opposite pulls', () => {
+    const physics = new Physics(
+      { ...config, ballGravity: true, ballGravityStrength: 1000 },
+      free,
+      seeded(1),
+    )
+    const a = ball(380, 200)
+    const b = ball(420, 200)
+    for (let i = 0; i < 5; i++) physics.step([a, b])
+    expect(a.dx).toBeGreaterThan(0)
+    expect(b.dx).toBeLessThan(0)
+    expect(a.dx + b.dx).toBeCloseTo(0, 10)
+  })
+
+  it('caps the speed of a ball falling into a strong well', () => {
+    const physics = physicsWith([well(400, 200)], { gravityStrength: 3000 })
+    const b = ball(436, 200, 0, 0)
+    let fastest = 0
+    for (let i = 0; i < 200; i++) {
+      physics.step([b])
+      fastest = Math.max(fastest, Math.hypot(b.dx, b.dy))
+    }
+    expect(fastest).toBeLessThanOrEqual(config.maxVelocity * 2 + 1e-9)
+  })
+})
+
+describe('predictPath', () => {
+  const free = new Table(config.table, { pocketRadius: 0 })
+  const gravityConfig = { ...config, friction: 0.005, gravity: true, gravityStrength: 800 }
+
+  it('follows exactly the path the simulation takes', () => {
+    const physics = new Physics(gravityConfig, free, seeded(1))
+    physics.wells = [{ id: 1, x: 450, y: 250, sign: 1 }]
+    const path = physics.predictPath(200, 150, 9, 2, 600)
+    expect(path.length).toBeGreaterThan(20)
+
+    const b = ball(200, 150, 9, 2)
+    for (let step = 0; step < 25; step++) {
+      physics.step([b])
+      const nearest = Math.min(...path.map((p) => Math.hypot(p.x - b.x, p.y - b.y)))
+      expect(nearest).toBeLessThan(1e-6)
+    }
+  })
+
+  it('is a straight line without wells and stops after the requested length', () => {
+    const physics = new Physics({ ...gravityConfig, friction: 0 }, free, seeded(1))
+    const path = physics.predictPath(200, 200, 8, 0, 100)
+    for (const point of path) expect(point.y).toBeCloseTo(200, 10)
+    const end = path[path.length - 1]
+    expect(end.x - 200).toBeGreaterThanOrEqual(100)
+    expect(end.x - 200).toBeLessThan(110)
+  })
+
+  it('ends at the cushion and for a ball that is too slow to move', () => {
+    const physics = new Physics(
+      { ...gravityConfig, friction: 0, stopThreshold: 0.1 },
+      free,
+      seeded(1),
+    )
+    const toWall = physics.predictPath(700, 200, 15, 0, 10000)
+    expect(toWall[toWall.length - 1].x).toBeLessThan(800 - config.ballRadius + 1e-9)
+    expect(physics.predictPath(300, 200, 0.01, 0, 100)).toHaveLength(1)
+  })
+
+  it('bends towards an attractor and away from a repeller', () => {
+    const physics = new Physics(gravityConfig, free, seeded(1))
+    physics.wells = [{ id: 1, x: 400, y: 300, sign: 1 }]
+    const towards = physics.predictPath(200, 200, 8, 0, 200)
+    physics.wells = [{ id: 1, x: 400, y: 300, sign: -1 }]
+    const away = physics.predictPath(200, 200, 8, 0, 200)
+    expect(towards[towards.length - 1].y).toBeGreaterThan(200)
+    expect(away[away.length - 1].y).toBeLessThan(200)
   })
 })

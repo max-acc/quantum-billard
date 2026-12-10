@@ -1,6 +1,7 @@
 import { Ball } from './Ball.js'
 import { BALL_SETUP, DEFAULTS } from './config.js'
 import { rotate, sampleDeviation, standardNormal } from './math.js'
+import { MAX_WELLS } from './gravity.js'
 import { Physics } from './Physics.js'
 import { relativeSpeedUncertainty } from './quantum.js'
 import { Table } from './Table.js'
@@ -19,6 +20,10 @@ export class Game {
     /** Receives the physics events (collisions, tunneling) for visual effects. */
     this.onEvent = null
     this.physics.onEvent = (event) => this.onEvent?.(event)
+    /** Gravity wells { id, x, y, sign }; they stay when the balls are racked again. */
+    this.wells = []
+    this.physics.wells = this.wells
+    this.nextWellId = 1
     this.accumulator = 0
     this.reset()
   }
@@ -30,6 +35,40 @@ export class Game {
     this.whiteInGame = true
     this.result = null // 'won' | 'lost' once the black ball is pocketed
     this.physics.reset()
+  }
+
+  /**
+   * Places a well on the table (`sign` +1 attracts, -1 repels).
+   * @returns {boolean} false if the position is off the table or the limit is reached
+   */
+  addWell(x, y, sign) {
+    const { width, height } = this.table
+    if (this.wells.length >= MAX_WELLS || x < 0 || x > width || y < 0 || y > height) return false
+    this.wells.push({ id: this.nextWellId++, x, y, sign: sign >= 0 ? 1 : -1 })
+    return true
+  }
+
+  /** The well closest to (x, y) within `radius`, or null. */
+  wellAt(x, y, radius = 18) {
+    let best = null
+    let bestDistance = radius
+    for (const well of this.wells) {
+      const distance = Math.hypot(well.x - x, well.y - y)
+      if (distance <= bestDistance) {
+        best = well
+        bestDistance = distance
+      }
+    }
+    return best
+  }
+
+  removeWell(well) {
+    const index = this.wells.indexOf(well)
+    if (index >= 0) this.wells.splice(index, 1)
+  }
+
+  clearWells() {
+    this.wells.length = 0 // keep the array: the physics shares it
   }
 
   get areBallsAtRest() {
