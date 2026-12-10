@@ -3,13 +3,19 @@ export const DEFAULTS = Object.freeze({
   table: { width: 800, height: 400, color: '#155843' },
   pocketRadius: 15,
   ballRadius: 10,
+  // Velocity factor per fixed simulation step (see FIXED_STEP in Game.js).
   friction: Math.sqrt(0.99),
+  restitution: 1, // ball-ball
+  wallRestitution: 1,
   stopThreshold: 0.1,
-  maxVelocity: 15,
+  // Maximum shot speed, the same in every direction (the former per-axis limit of 15 reached
+  // this value on the diagonal).
+  maxVelocity: 15 * Math.SQRT2,
   shotScale: 10,
   whiteStart: { x: 100 },
-  // Standard deviation of the angular deviation used before any shot was made.
-  defaultSigma: Math.PI / 8,
+  // Multiplies the width of the random angular deviation of shots and collisions
+  // (0 = deterministic). Meant to become a user setting.
+  deviationScale: 1,
 })
 
 export const BALL_SETUP = Object.freeze([

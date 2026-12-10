@@ -11,8 +11,11 @@ const game = new Game()
 const renderer = new Renderer(canvas, overlay, game)
 const input = new Input(canvas, renderer, game)
 
-function frame() {
-  game.update()
+let last = performance.now()
+
+function frame(now = performance.now()) {
+  game.update(now - last)
+  last = now
   renderer.setAim(
     input.canAim ? { aim: input.aim, power: game.previewShot(input.aim).power } : null,
   )

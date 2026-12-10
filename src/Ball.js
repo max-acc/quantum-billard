@@ -11,6 +11,10 @@ export class Ball {
     return this.color === 'white'
   }
 
+  get isBlack() {
+    return this.color === 'black'
+  }
+
   get isMoving() {
     return this.dx !== 0 || this.dy !== 0
   }

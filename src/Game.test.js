@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest'
+import { Ball } from './Ball.js'
+import { DEFAULTS } from './config.js'
+import { FIXED_STEP, Game } from './Game.js'
+import { seeded } from './testUtils.js'
+
+const snapshot = (game) => game.balls.map((b) => [b.x, b.y, b.dx, b.dy])
+const shotAim = { x: -120, y: 15 }
+
+describe('fixed timestep', () => {
+  it('runs the same simulation however the time is sliced', () => {
+    const a = new Game(DEFAULTS, seeded(5))
+    const b = new Game(DEFAULTS, seeded(5))
+    a.shoot(shotAim)
+    b.shoot(shotAim)
+    for (let i = 0; i < 90; i++) a.update(FIXED_STEP)
+    for (let i = 0; i < 180; i++) b.update(FIXED_STEP / 2)
+    expect(snapshot(b)).toEqual(snapshot(a))
+  })
+
+  it('carries leftover time over to the next frame', () => {
+    const a = new Game(DEFAULTS, seeded(5))
+    const b = new Game(DEFAULTS, seeded(5))
+    a.shoot(shotAim)
+    b.shoot(shotAim)
+    a.update(FIXED_STEP * 3)
+    for (let i = 0; i < 3; i++) b.update(FIXED_STEP)
+    expect(snapshot(b)).toEqual(snapshot(a))
+  })
+
+  it('caps the catch-up after a long pause', () => {
+    const a = new Game(DEFAULTS, seeded(5))
+    const b = new Game(DEFAULTS, seeded(5))
+    a.shoot(shotAim)
+    b.shoot(shotAim)
+    a.update(60_000)
+    for (let i = 0; i < 6; i++) b.update(FIXED_STEP)
+    expect(snapshot(a)).toEqual(snapshot(b))
+  })
+})
+
+describe('shooting', () => {
+  it('shoots away from the cursor', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    game.shoot({ x: -150, y: 0 })
+    expect(game.whiteBall.dx).toBeGreaterThan(0)
+  })
+
+  it('ignores a second shot while the balls are moving', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    game.shoot(shotAim)
+    const velocity = [game.whiteBall.dx, game.whiteBall.dy]
+    game.shoot({ x: 100, y: -100 })
+    expect([game.whiteBall.dx, game.whiteBall.dy]).toEqual(velocity)
+  })
+
+  it('ignores a shot that is too weak to move the ball', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    game.shoot({ x: -0.5, y: 0 })
+    expect(game.whiteBall.isMoving).toBe(false)
+    expect(game.canShoot).toBe(true)
+  })
+
+  it('never exceeds the maximum power', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    expect(game.previewShot({ x: -5000, y: -5000 }).power).toBeCloseTo(1)
+  })
+
+  it('reaches the same maximum speed in every direction', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    for (let degrees = 0; degrees < 360; degrees += 15) {
+      const angle = (degrees * Math.PI) / 180
+      const { dx, dy, power } = game.previewShot({
+        x: Math.cos(angle) * 400,
+        y: Math.sin(angle) * 400,
+      })
+      expect(Math.hypot(dx, dy)).toBeCloseTo(DEFAULTS.maxVelocity)
+      expect(power).toBeCloseTo(1)
+    }
+  })
+
+  it('scales the power with the aim distance, independent of direction', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    const half = (DEFAULTS.maxVelocity * DEFAULTS.shotScale) / 2
+    expect(game.previewShot({ x: -half, y: 0 }).power).toBeCloseTo(0.5)
+    expect(game.previewShot({ x: 0, y: half }).power).toBeCloseTo(0.5)
+    expect(game.previewShot({ x: half / Math.SQRT2, y: half / Math.SQRT2 }).power).toBeCloseTo(0.5)
+  })
+
+  it('handles a cursor exactly on the ball', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    expect(game.previewShot({ x: 0, y: 0 })).toEqual({ dx: 0, dy: 0, power: 0 })
+  })
+})
+
+describe('white ball', () => {
+  it('respawns on a free spot when its start is occupied', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    const blocker = new Ball({ x: DEFAULTS.whiteStart.x, y: game.table.centerY, color: 'red' })
+    game.whiteBall.x = 5
+    game.whiteBall.y = 5
+    game.balls = [game.whiteBall, blocker]
+
+    game.update(FIXED_STEP)
+
+    expect(game.whiteInGame).toBe(true)
+    expect(game.balls).toContain(game.whiteBall)
+    const distance = Math.hypot(game.whiteBall.x - blocker.x, game.whiteBall.y - blocker.y)
+    expect(distance).toBeGreaterThanOrEqual(DEFAULTS.ballRadius * 2)
+    expect(game.areBallsAtRest).toBe(true)
+  })
+
+  it('waits for the balls to stop before respawning', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    const mover = new Ball({ x: 400, y: 200, color: 'red' })
+    mover.dx = 3
+    game.whiteBall.x = 5
+    game.whiteBall.y = 5
+    game.balls = [game.whiteBall, mover]
+    game.update(FIXED_STEP)
+    expect(game.whiteInGame).toBe(false)
+    expect(game.canShoot).toBe(false)
+  })
+})
+
+describe('black ball', () => {
+  const pocketBlack = (others) => {
+    const game = new Game(DEFAULTS, seeded(1))
+    const black = new Ball({ x: 5, y: 5, color: 'black' })
+    game.balls = [
+      game.whiteBall,
+      black,
+      ...others.map((color) => new Ball({ x: 400, y: 200, color })),
+    ]
+    game.update(FIXED_STEP)
+    return game
+  }
+
+  it('loses when sunk while coloured balls remain', () => {
+    expect(pocketBlack(['red']).result).toBe('lost')
+  })
+
+  it('wins when sunk after every coloured ball', () => {
+    expect(pocketBlack([]).result).toBe('won')
+  })
+
+  it('blocks shooting until the game is reset', () => {
+    const game = pocketBlack(['red'])
+    expect(game.canShoot).toBe(false)
+    game.reset()
+    expect(game.result).toBe(null)
+    expect(game.balls).toHaveLength(8)
+    expect(game.canShoot).toBe(true)
+  })
+})

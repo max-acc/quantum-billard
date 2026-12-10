@@ -21,18 +21,27 @@ Then open the URL Vite prints.
 - The distance between cursor and white ball sets the power (shown by the cue pull-back and the power meter).
 - Click to shoot. You can only shoot while all balls are at rest.
 - If the white ball is pocketed it respawns once everything has stopped.
+- When the game ends, click to rack the balls again.
 
 ## The math
 
-The angular deviation `x` of a shot, in `[-pi, pi]`, is sampled by rejection sampling from
+The angular deviation `x` of a shot, in `[-pi, pi]`, follows
 
 ```
-p(x) = G(x; sigma) + (1 - erf(pi / (sqrt(2) * sigma))) / (sigma * pi)
+p(x) = G(x; sigma) + (1 - erf(pi / (sqrt(2) * sigma))) / (2 * pi)
 
 G(x; sigma) = exp(-x^2 / (2 * sigma^2)) / sqrt(2 * pi * sigma^2)
 ```
 
-a Gaussian around the aimed direction plus a uniform offset (the mass of the Gaussian that would fall outside `[-pi, pi]`). The width `sigma` is mapped linearly from the shot speed to `[0, pi/2]`. Collisions rotate the impulse along the collision normal by an angle sampled from the same distribution, using the `sigma` of the last shot. See [`src/math.js`](src/math.js).
+a Gaussian around the aimed direction plus a uniform offset carrying the Gaussian mass that falls outside `[-pi, pi]`, so `p` integrates to exactly 1. Samples are drawn exactly: with the probability of the uniform part draw uniformly, otherwise draw from the Gaussian restricted to `[-pi, pi]`. The width `sigma` is mapped linearly from the speed to `[0, pi/2]` and multiplied by the `deviationScale` setting.
+
+Ball-ball collisions are elastic hits of equal masses. The collision axis is tilted by an angle drawn from the same distribution, with a `sigma` computed for each collision from the speed at which the balls hit each other (0 at rest, `pi/2` at full shot power). The impulse acts along the tilted axis, so momentum and kinetic energy stay conserved. If a tilt would turn the hit into a miss, the angle is drawn again. See [`src/math.js`](src/math.js) and [`src/Physics.js`](src/Physics.js).
+
+The simulation runs in fixed 60 Hz steps, so the game plays the same on every display. Fast balls are moved in sub-steps so they cannot pass through each other.
+
+## Rules
+
+Pocket every coloured ball, then the black ball, to win. Sinking the black ball too early loses. The white ball respawns once everything has stopped.
 
 ## Project structure
 
@@ -56,6 +65,7 @@ src/
 | `npm run dev`          | Start the Vite dev server        |
 | `npm run build`        | Production build into `dist/`    |
 | `npm run preview`      | Serve the production build       |
+| `npm test`             | Unit tests (Vitest)              |
 | `npm run lint`         | ESLint                           |
 | `npm run format:check` | Prettier check (`format` to fix) |
 
@@ -67,7 +77,6 @@ src/
 
 ## Roadmap
 
-- Correct and test the game physics ([#3](../../issues/3))
 - Extendable settings menu ([#4](../../issues/4))
 - More quantum effects such as tunneling ([#5](../../issues/5))
 - Info page explaining the effects and their math ([#8](../../issues/8))
