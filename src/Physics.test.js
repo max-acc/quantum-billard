@@ -201,3 +201,148 @@ describe('collision deviation', () => {
     }
   })
 })
+
+describe('quantum tunneling', () => {
+  const tunneling = { ...config, tunneling: true, tunnelingStrength: 3 }
+  const always = () => 0
+  const never = () => 0.999999
+
+  it('lets balls pass through each other instead of colliding', () => {
+    const physics = new Physics(tunneling, table, always)
+    const events = []
+    physics.onEvent = (event) => events.push(event)
+    const a = ball(300, 200, 15, 0)
+    const b = ball(330, 200)
+    const balls = [a, b]
+    for (let i = 0; i < 10; i++) physics.step(balls)
+
+    expect(a.dx).toBe(15)
+    expect(b.dx).toBe(0)
+    expect(a.x).toBeGreaterThan(b.x)
+    expect(events.filter((e) => e.type === 'tunnel')).toHaveLength(1)
+    expect(events[0]).toMatchObject({ type: 'tunnel', kind: 'ball' })
+    expect(physics.passing.size).toBe(0) // out on the other side
+  })
+
+  it('collides normally when the chance is not hit', () => {
+    const physics = new Physics({ ...tunneling, deviationScale: 0 }, table, never)
+    const a = ball(300, 200, 15, 0)
+    const b = ball(330, 200)
+    for (let i = 0; i < 10; i++) physics.step([a, b])
+    expect(b.dx).toBeCloseTo(15, 6)
+    expect(a.dx).toBeCloseTo(0, 6)
+  })
+
+  it('never tunnels while the effect is off', () => {
+    const physics = new Physics({ ...config, tunneling: false }, table, always)
+    const events = []
+    physics.onEvent = (event) => events.push(event)
+    const a = ball(300, 200, 15, 0)
+    const b = ball(330, 200)
+    for (let i = 0; i < 10; i++) physics.step([a, b])
+    expect(events.some((e) => e.type === 'tunnel')).toBe(false)
+    expect(b.dx).toBeGreaterThan(5)
+  })
+
+  it('does not collide with the ball it is passing through, but with others', () => {
+    const physics = new Physics(
+      tunneling,
+      table,
+      (() => {
+        let calls = 0
+        return () => (calls++ === 0 ? 0 : 0.999999) // tunnel through the first ball only
+      })(),
+    )
+    const a = ball(300, 200, 12, 0)
+    const b = ball(330, 200)
+    const c = ball(380, 200)
+    const balls = [a, b, c]
+    for (let i = 0; i < 20; i++) physics.step(balls)
+    expect(b.dx).toBe(0) // untouched
+    expect(c.dx).toBeGreaterThan(5) // struck by the passing ball
+  })
+
+  it('lets a ball through the cushion to the opposite side with the same velocity', () => {
+    const physics = new Physics(tunneling, table, always)
+    const events = []
+    physics.onEvent = (event) => events.push(event)
+    const b = ball(12, 200, -15, 0)
+    physics.step([b])
+    expect(events[0]).toMatchObject({ type: 'tunnel', kind: 'wall' })
+    expect(events[0].to.x).toBe(table.width - config.ballRadius) // re-emerges at the far cushion
+    expect(b.x).toBeGreaterThan(table.width / 2) // and keeps moving from there
+    expect(b.dx).toBe(-15)
+  })
+
+  it('bounces off the cushion when it does not tunnel', () => {
+    const physics = new Physics(tunneling, table, never)
+    const b = ball(12, 200, -15, 0)
+    physics.step([b])
+    expect(b.dx).toBeGreaterThan(0)
+    expect(b.x).toBeGreaterThanOrEqual(config.ballRadius)
+  })
+
+  it('is much more likely for fast balls and grows with the strength', () => {
+    const base = new Physics({ ...config, tunneling: true, tunnelingStrength: 1 }, table)
+    const strong = new Physics({ ...config, tunneling: true, tunnelingStrength: 3 }, table)
+    const width = config.ballRadius * 2
+    expect(base.tunnelProbability(15, width)).toBeGreaterThan(
+      base.tunnelProbability(5, width) * 1.5,
+    )
+    expect(strong.tunnelProbability(8, width)).toBeGreaterThan(base.tunnelProbability(8, width))
+    expect(base.tunnelProbability(config.maxVelocity, width)).toBe(1)
+  })
+})
+
+describe('events and measurement', () => {
+  it('reports every resolved collision with its angles and sigma', () => {
+    const physics = new Physics({ ...config, deviationScale: 0 }, table, seeded(1))
+    const events = []
+    physics.onEvent = (event) => events.push(event)
+    physics.step([ball(300, 200, 10, 0), ball(325, 200)])
+    const hits = events.filter((e) => e.type === 'collision')
+    expect(hits).toHaveLength(1)
+    expect(hits[0].sigma).toBe(0)
+    expect(hits[0].axisAngle).toBeCloseTo(hits[0].normalAngle)
+    expect(hits[0].x).toBeGreaterThan(300)
+  })
+
+  it('reports a wider spread for a harder hit', () => {
+    const sigmas = [3, 15].map((speed) => {
+      const physics = new Physics(config, table, seeded(1))
+      let sigma = 0
+      physics.onEvent = (event) => event.type === 'collision' && (sigma = event.sigma)
+      physics.step([ball(300, 200, speed, 0), ball(322, 200)])
+      return sigma
+    })
+    expect(sigmas[1]).toBeGreaterThan(sigmas[0])
+  })
+
+  it('lets a moving ball drift and resets it when it hits a ball or a cushion', () => {
+    const physics = new Physics(config, table, seeded(1))
+    const mover = ball(400, 200, 2, 0)
+    for (let i = 0; i < 5; i++) physics.step([mover])
+    expect(mover.sinceMeasured).toBe(5)
+
+    const wall = ball(11, 200, -3, 0)
+    wall.sinceMeasured = 40
+    physics.step([wall])
+    expect(wall.sinceMeasured).toBe(0)
+
+    const a = ball(300, 200, 5, 0)
+    const b = ball(322, 200)
+    a.sinceMeasured = 30
+    b.sinceMeasured = 30
+    physics.step([a, b])
+    expect(a.sinceMeasured).toBe(0)
+    expect(b.sinceMeasured).toBe(0)
+  })
+
+  it('keeps a ball at rest sharp', () => {
+    const physics = new Physics(config, table, seeded(1))
+    const rest = ball(400, 200)
+    rest.sinceMeasured = 99
+    physics.step([rest])
+    expect(rest.sinceMeasured).toBe(0)
+  })
+})

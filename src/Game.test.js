@@ -153,3 +153,77 @@ describe('black ball', () => {
     expect(game.canShoot).toBe(true)
   })
 })
+
+describe('Heisenberg mode', () => {
+  const speeds = (config, aim, n = 3000) => {
+    const game = new Game(config, seeded(9))
+    const out = []
+    for (let i = 0; i < n; i++) {
+      game.whiteBall.stop()
+      game.shoot(aim)
+      out.push(Math.hypot(game.whiteBall.dx, game.whiteBall.dy))
+    }
+    return out
+  }
+  const relativeSpread = (values) => {
+    const mean = values.reduce((s, x) => s + x, 0) / values.length
+    const std = Math.sqrt(values.reduce((s, x) => s + (x - mean) ** 2, 0) / values.length)
+    return std / mean
+  }
+  const on = { ...DEFAULTS, heisenberg: true, heisenbergConstant: 0.12 }
+
+  it('does not change the speed of a shot while it is off', () => {
+    const values = speeds({ ...DEFAULTS, heisenberg: false }, { x: -90, y: 0 }, 200)
+    expect(relativeSpread(values)).toBeLessThan(1e-9)
+  })
+
+  it('makes gentle shots more uncertain in power than hard ones', () => {
+    const gentle = relativeSpread(speeds(on, { x: -60, y: 0 }))
+    const hard = relativeSpread(speeds(on, { x: -200, y: 0 }))
+    expect(gentle).toBeGreaterThan(0.15)
+    expect(gentle).toBeGreaterThan(hard * 2)
+  })
+
+  it('never exceeds the maximum speed', () => {
+    for (const speed of speeds(on, { x: -5000, y: 0 }, 1000)) {
+      expect(speed).toBeLessThanOrEqual(DEFAULTS.maxVelocity + 1e-9)
+    }
+  })
+
+  it('reports the uncertainty of a shot', () => {
+    const game = new Game(on, seeded(1))
+    const sharp = game.shotUncertainty(5)
+    const blurry = game.shotUncertainty(18)
+    expect(sharp.relativeSpeed).toBeGreaterThan(blurry.relativeSpeed)
+    expect(sharp.relativeSpeed * sharp.sigma).toBeCloseTo(0.12, 6)
+    expect(new Game(DEFAULTS, seeded(1)).shotUncertainty(5).relativeSpeed).toBe(0)
+  })
+
+  it('collapses the ball when it is shot', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    game.whiteBall.sinceMeasured = 50
+    game.shoot({ x: -100, y: 0 })
+    expect(game.whiteBall.sinceMeasured).toBe(0)
+  })
+})
+
+describe('game events', () => {
+  it('forwards physics events', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    const events = []
+    game.onEvent = (event) => events.push(event)
+    game.balls = [
+      Object.assign(game.whiteBall, { x: 300, y: 200, dx: 10, dy: 0 }),
+      new Ball({ x: 325, y: 200, color: 'red' }),
+    ]
+    game.update(FIXED_STEP * 3)
+    expect(events.some((e) => e.type === 'collision')).toBe(true)
+  })
+
+  it('forgets balls that were passing through each other when it is reset', () => {
+    const game = new Game({ ...DEFAULTS, tunneling: true }, seeded(1))
+    game.physics.passing.add('1:2')
+    game.reset()
+    expect(game.physics.passing.size).toBe(0)
+  })
+})

@@ -1,7 +1,8 @@
 import { Ball } from './Ball.js'
 import { BALL_SETUP, DEFAULTS } from './config.js'
-import { rotate, sampleDeviation } from './math.js'
+import { rotate, sampleDeviation, standardNormal } from './math.js'
 import { Physics } from './Physics.js'
+import { relativeSpeedUncertainty } from './quantum.js'
 import { Table } from './Table.js'
 
 /** The simulation advances in fixed steps of this many ms, independent of the display rate. */
@@ -15,6 +16,9 @@ export class Game {
     this.rng = rng
     this.table = new Table(config.table, config)
     this.physics = new Physics(config, this.table, rng)
+    /** Receives the physics events (collisions, tunneling) for visual effects. */
+    this.onEvent = null
+    this.physics.onEvent = (event) => this.onEvent?.(event)
     this.accumulator = 0
     this.reset()
   }
@@ -25,6 +29,7 @@ export class Game {
     this.whiteBall = this.balls[0]
     this.whiteInGame = true
     this.result = null // 'won' | 'lost' once the black ball is pocketed
+    this.physics.reset()
   }
 
   get areBallsAtRest() {
@@ -73,11 +78,29 @@ export class Game {
     const speed = Math.hypot(dx, dy)
     if (speed < this.config.stopThreshold) return // too weak to move the ball
 
-    const sigma = this.physics.sigmaFor(speed)
+    const { sigma, relativeSpeed } = this.shotUncertainty(speed)
 
     const deviated = rotate(dx, dy, sampleDeviation(sigma, this.rng))
-    ball.dx = deviated.x
-    ball.dy = deviated.y
+    let factor = 1
+    if (relativeSpeed > 0) factor = Math.max(0, 1 + standardNormal(this.rng) * relativeSpeed)
+    // The extra uncertainty may push the speed over the limit, but never past it.
+    factor = Math.min(factor, this.config.maxVelocity / speed)
+
+    ball.dx = deviated.x * factor
+    ball.dy = deviated.y * factor
+    ball.sinceMeasured = 0
+  }
+
+  /**
+   * How uncertain a shot at `speed` is: `sigma` is the width of the random direction
+   * (radians); with Heisenberg mode `relativeSpeed` is the relative width of the speed.
+   */
+  shotUncertainty(speed) {
+    const sigma = this.physics.sigmaFor(speed)
+    const relativeSpeed = this.config.heisenberg
+      ? relativeSpeedUncertainty(sigma, this.config.heisenbergConstant)
+      : 0
+    return { sigma, relativeSpeed }
   }
 
   /**
