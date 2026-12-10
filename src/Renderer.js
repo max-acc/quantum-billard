@@ -1,3 +1,13 @@
+import {
+  IMPACT_FAN_MS,
+  TUNNEL_RING_MS,
+  cloudWidth,
+  drawCloud,
+  drawImpactFan,
+  drawSpeedBand,
+  drawTunnelRing,
+} from './effects.js'
+
 const RAIL = 40 // wooden rail width around the playing surface, in table units
 
 const PALETTE = {
@@ -22,6 +32,7 @@ export class Renderer {
     this.logicalWidth = game.table.width + RAIL * 2
     this.logicalHeight = game.table.height + RAIL * 2
     this.aimState = null
+    this.effects = [] // short-lived animations: { type, born, duration, ... }
 
     new ResizeObserver(() => this.#resize()).observe(canvas)
     window.addEventListener('resize', () => this.#resize())
@@ -34,6 +45,16 @@ export class Renderer {
     return {
       x: ((clientX - rect.left) / rect.width) * this.logicalWidth - RAIL,
       y: ((clientY - rect.top) / rect.height) * this.logicalHeight - RAIL,
+    }
+  }
+
+  /** Starts the animation for a physics event, if its effect is switched on. */
+  addEffect(event) {
+    const { config } = this.game
+    if (event.type === 'collision' && config.showImpactFan) {
+      this.effects.push({ ...event, born: performance.now(), duration: IMPACT_FAN_MS })
+    } else if (event.type === 'tunnel') {
+      this.effects.push({ ...event, born: performance.now(), duration: TUNNEL_RING_MS })
     }
   }
 
@@ -50,10 +71,14 @@ export class Renderer {
 
   /** Repaints what changed since the last call; `force` repaints everything (after a resize). */
   draw(force = false) {
+    const now = performance.now()
+    this.effects = this.effects.filter((effect) => now - effect.born < effect.duration)
+
     const sceneKey = this.#sceneKey()
-    if (force || !sameKey(sceneKey, this.sceneKey)) {
+    // Animations repaint the table every frame until they are over.
+    if (force || this.effects.length > 0 || !sameKey(sceneKey, this.sceneKey)) {
       this.sceneKey = sceneKey
-      this.#drawScene()
+      this.#drawScene(now)
     }
     this.#drawCue(force)
   }
@@ -65,7 +90,7 @@ export class Renderer {
     return key
   }
 
-  #drawScene() {
+  #drawScene(now = performance.now()) {
     const { ctx } = this
     ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0)
     ctx.clearRect(0, 0, this.logicalWidth, this.logicalHeight)
@@ -78,6 +103,7 @@ export class Renderer {
     if (this.aimState && this.game.config.showAimSpread) this.#drawAimSpread()
     if (this.aimState && this.game.config.showAimLine) this.#drawAimLine()
     this.#drawBalls()
+    this.#drawEffects(now)
     if (this.aimState) this.#drawPowerMeter()
     if (this.game.result) this.#drawResult()
     ctx.restore()
@@ -121,12 +147,30 @@ export class Renderer {
 
   #drawBalls() {
     const { ctx } = this
-    const r = this.game.config.ballRadius
-    for (const ball of this.game.balls) {
+    const { config, balls } = this.game
+    const r = config.ballRadius
+    for (const ball of balls) {
+      const color = PALETTE[ball.color] ?? ball.color
+      const opacity = config.waveCloud
+        ? drawCloud(ctx, ball, color, r, cloudWidth(ball, r, config.cloudSpread))
+        : 1
+
+      ctx.save()
+      ctx.globalAlpha = opacity
       ctx.beginPath()
       ctx.arc(ball.x, ball.y, r, 0, Math.PI * 2)
-      ctx.fillStyle = PALETTE[ball.color] ?? ball.color
+      ctx.fillStyle = color
       ctx.fill()
+      ctx.restore()
+    }
+  }
+
+  #drawEffects(now) {
+    const { ctx } = this
+    for (const effect of this.effects) {
+      const age = (now - effect.born) / effect.duration
+      if (effect.type === 'collision') drawImpactFan(ctx, effect, age)
+      else drawTunnelRing(ctx, effect, age, this.game.config.ballRadius)
     }
   }
 
@@ -153,11 +197,11 @@ export class Renderer {
   /** Cone of directions the shot may take: 1 sigma (darker) and 2 sigma (lighter). */
   #drawAimSpread() {
     const { ctx } = this
-    const { whiteBall, config, physics } = this.game
+    const { whiteBall, config } = this.game
     const { aim, power } = this.aimState
     const heading = Math.atan2(-aim.y, -aim.x)
     const radius = config.ballRadius + 44 + power * 140
-    const sigma = physics.sigmaFor(power * config.maxVelocity)
+    const { sigma, relativeSpeed } = this.game.shotUncertainty(power * config.maxVelocity)
     if (sigma <= 0) return
 
     for (const [spread, alpha] of [
@@ -175,6 +219,7 @@ export class Renderer {
       ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`
       ctx.fill()
     }
+    if (relativeSpeed > 0) drawSpeedBand(ctx, whiteBall, heading, sigma, radius, relativeSpeed)
   }
 
   #drawCue(force) {

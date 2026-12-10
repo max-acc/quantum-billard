@@ -13,6 +13,7 @@ const settings = new Settings()
 const game = new Game(settings.values)
 const renderer = new Renderer(canvas, overlay, game)
 const input = new Input(canvas, renderer, game)
+game.onEvent = (event) => renderer.addEffect(event)
 new SettingsPanel(document.body, settings)
 settings.subscribe(() => renderer.invalidate())
 
