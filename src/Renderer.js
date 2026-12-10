@@ -42,7 +42,24 @@ export class Renderer {
     this.aimState = aimState
   }
 
-  draw() {
+  /** Repaints what changed since the last call; `force` repaints everything (after a resize). */
+  draw(force = false) {
+    const sceneKey = this.#sceneKey()
+    if (force || !sameKey(sceneKey, this.sceneKey)) {
+      this.sceneKey = sceneKey
+      this.#drawScene()
+    }
+    this.#drawCue(force)
+  }
+
+  #sceneKey() {
+    const { balls, result } = this.game
+    const key = [result, this.aimState?.aim.x, this.aimState?.aim.y, this.aimState?.power]
+    for (const ball of balls) key.push(ball.x, ball.y)
+    return key
+  }
+
+  #drawScene() {
     const { ctx } = this
     ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0)
     ctx.clearRect(0, 0, this.logicalWidth, this.logicalHeight)
@@ -57,8 +74,6 @@ export class Renderer {
     if (this.aimState) this.#drawPowerMeter()
     if (this.game.result) this.#drawResult()
     ctx.restore()
-
-    this.#drawCue()
   }
 
   #resize() {
@@ -69,7 +84,7 @@ export class Renderer {
     this.scale = this.canvas.width / this.logicalWidth
     this.overlay.width = Math.round(window.innerWidth * dpr)
     this.overlay.height = Math.round(window.innerHeight * dpr)
-    this.draw() // resizing clears the canvas, so repaint right away
+    this.draw(true) // resizing clears the canvases, so repaint right away
   }
 
   #drawRails() {
@@ -128,13 +143,32 @@ export class Renderer {
     ctx.restore()
   }
 
-  #drawCue() {
+  #drawCue(force) {
     const { overlayCtx: ctx, overlay } = this
+
+    // The overlay covers the whole window, so only touch it when the cue actually changed.
+    const rect = this.aimState ? this.canvas.getBoundingClientRect() : null // skip layout reads while idle
+    const { whiteBall } = this.game
+    const cueKey = this.aimState
+      ? [
+          this.aimState.aim.x,
+          this.aimState.aim.y,
+          this.aimState.power,
+          whiteBall.x,
+          whiteBall.y,
+          rect.left,
+          rect.top,
+          rect.width,
+        ]
+      : null
+    if (!force && sameKey(cueKey, this.cueKey)) return
+    this.cueKey = cueKey
+
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, overlay.width, overlay.height)
     if (!this.aimState) return
 
-    const { whiteBall, config } = this.game
+    const { config } = this.game
     const { aim, power } = this.aimState
     const length = Math.hypot(aim.x, aim.y) || 1
     const dir = { x: aim.x / length, y: aim.y / length } // cue sits behind the ball
@@ -143,7 +177,6 @@ export class Renderer {
 
     // Table coordinates -> page pixels (the overlay covers the whole window).
     const dpr = window.devicePixelRatio || 1
-    const rect = this.canvas.getBoundingClientRect()
     const k = (rect.width / this.logicalWidth) * dpr
     const toPage = (distance) => ({
       x: rect.left * dpr + (RAIL + whiteBall.x + dir.x * distance) * k,
@@ -187,6 +220,11 @@ export class Renderer {
     roundRect(ctx, meterX, meterY, Math.max(5, 48 * power), 5, 2.5)
     ctx.fill()
   }
+}
+
+function sameKey(a, b) {
+  if (a === null || b === null || b === undefined) return a === b
+  return a.length === b.length && a.every((value, i) => value === b[i])
 }
 
 function roundRect(ctx, x, y, w, h, r) {
