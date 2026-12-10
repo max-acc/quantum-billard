@@ -9,7 +9,8 @@ export class Input {
     document.addEventListener('mousemove', (event) => this.#track(event))
     document.addEventListener('click', (event) => {
       this.#track(event)
-      if (this.canAim) this.game.shoot(this.aim)
+      if (this.game.result) this.game.reset()
+      else if (this.canAim) this.game.shoot(this.aim)
     })
     document.addEventListener('touchstart', (event) => this.#track(event.touches[0]), {
       passive: true,
@@ -20,7 +21,7 @@ export class Input {
   }
 
   get canAim() {
-    return this.cursor !== null && this.game.whiteInGame && this.game.areBallsAtRest
+    return this.cursor !== null && this.game.canShoot
   }
 
   /** Vector from the white ball to the cursor in table coordinates. */

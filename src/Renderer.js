@@ -55,6 +55,7 @@ export class Renderer {
     if (this.aimState) this.#drawAimLine()
     this.#drawBalls()
     if (this.aimState) this.#drawPowerMeter()
+    if (this.game.result) this.#drawResult()
     ctx.restore()
 
     this.#drawCue()
@@ -158,6 +159,19 @@ export class Renderer {
     ctx.moveTo(tip.x, tip.y)
     ctx.lineTo(butt.x, butt.y)
     ctx.stroke()
+  }
+
+  #drawResult() {
+    const { ctx } = this
+    const { width, height } = this.game.table
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
+    ctx.fillRect(0, 0, width, height)
+    ctx.fillStyle = '#ffffff'
+    ctx.textAlign = 'center'
+    ctx.font = '600 32px system-ui, sans-serif'
+    ctx.fillText(this.game.result === 'won' ? 'You won' : 'You lost', width / 2, height / 2 - 6)
+    ctx.font = '16px system-ui, sans-serif'
+    ctx.fillText('Click to play again', width / 2, height / 2 + 24)
   }
 
   #drawPowerMeter() {
