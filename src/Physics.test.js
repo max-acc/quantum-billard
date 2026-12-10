@@ -5,9 +5,9 @@ import { chooseCollisionAxis, Physics } from './Physics.js'
 import { Table } from './Table.js'
 import { seeded } from './testUtils.js'
 
-const config = { ...DEFAULTS, friction: 1, stopThreshold: 0 }
+const config = { ...DEFAULTS, friction: 0, stopThreshold: 0 }
 const deterministic = { ...config, deviationScale: 0 }
-const table = new Table(config.table, config.pocketRadius)
+const table = new Table(config.table, config)
 const ball = (x, y, dx = 0, dy = 0, color = 'red') =>
   Object.assign(new Ball({ x, y, color }), { dx, dy })
 const momentum = (balls) => ({
@@ -93,7 +93,7 @@ describe('walls', () => {
   })
 
   it('bounces off all four sides', () => {
-    const noPockets = new Table(config.table, 0) // keeps the ball from dropping into a corner
+    const noPockets = new Table(config.table, { pocketRadius: 0 }) // keeps the ball from dropping into a corner
     const physics = new Physics(config, noPockets, seeded(1))
     const b = ball(400, 200, 7, 5)
     for (let i = 0; i < 2000; i++) {
@@ -116,6 +116,15 @@ describe('pockets and friction', () => {
     const pocketed = physics.step(balls)
     expect(pocketed).toEqual(expect.arrayContaining([a, b]))
     expect(balls).toEqual([c])
+  })
+
+  it('slows a ball by the friction share every step', () => {
+    const physics = new Physics({ ...config, friction: 0.1 }, table, seeded(1))
+    const b = ball(400, 200, 10, 0)
+    physics.step([b])
+    expect(b.dx).toBeCloseTo(9)
+    physics.step([b])
+    expect(b.dx).toBeCloseTo(8.1)
   })
 
   it('stops a ball once its speed drops below the threshold', () => {

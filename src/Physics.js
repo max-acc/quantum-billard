@@ -38,10 +38,11 @@ export class Physics {
   /** @returns {Ball[]} balls that fell into a pocket during this step */
   step(balls) {
     const { friction, stopThreshold, ballRadius } = this.config
+    const keep = 1 - friction // share of the speed kept per step
 
     for (const ball of balls) {
-      ball.dx *= friction
-      ball.dy *= friction
+      ball.dx *= keep
+      ball.dy *= keep
       if (Math.hypot(ball.dx, ball.dy) < stopThreshold) ball.stop()
     }
 

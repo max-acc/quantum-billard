@@ -13,7 +13,7 @@ export class Game {
   constructor(config = DEFAULTS, rng = Math.random) {
     this.config = config
     this.rng = rng
-    this.table = new Table(config.table, config.pocketRadius)
+    this.table = new Table(config.table, config)
     this.physics = new Physics(config, this.table, rng)
     this.accumulator = 0
     this.reset()
