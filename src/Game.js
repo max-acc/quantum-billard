@@ -80,13 +80,21 @@ export class Game {
     ball.dy = deviated.y
   }
 
-  /** Velocity and normalised power (0..1) a shot with this aim vector would have. */
+  /**
+   * Velocity and normalised power (0..1) a shot with this aim vector would have.
+   * The speed is capped as a whole, so the maximum power is the same in every direction.
+   */
   previewShot(aim) {
     const { maxVelocity, shotScale } = this.config
-    const dx = clamp(-aim.x / shotScale, maxVelocity)
-    const dy = clamp(-aim.y / shotScale, maxVelocity)
-    const power = Math.hypot(dx, dy) / Math.hypot(maxVelocity, maxVelocity)
-    return { dx, dy, power }
+    const distance = Math.hypot(aim.x, aim.y)
+    if (distance === 0) return { dx: 0, dy: 0, power: 0 }
+
+    const speed = Math.min(distance / shotScale, maxVelocity)
+    return {
+      dx: (-aim.x / distance) * speed,
+      dy: (-aim.y / distance) * speed,
+      power: speed / maxVelocity,
+    }
   }
 
   /** Puts the white ball back at its start, or at the nearest free spot if that is taken. */
@@ -127,8 +135,4 @@ export class Game {
     if (pockets.some((p) => Math.hypot(p.x - x, p.y - y) < pocketRadius + ballRadius)) return false
     return this.balls.every((b) => Math.hypot(b.x - x, b.y - y) >= ballRadius * 2)
   }
-}
-
-function clamp(value, limit) {
-  return Math.max(-limit, Math.min(limit, value))
 }

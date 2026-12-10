@@ -32,8 +32,7 @@ export class Physics {
    */
   sigmaFor(speed) {
     const { maxVelocity, deviationScale } = this.config
-    const maxSpeed = Math.hypot(maxVelocity, maxVelocity)
-    return Math.min(speed / maxSpeed, 1) * (Math.PI / 2) * deviationScale
+    return Math.min(speed / maxVelocity, 1) * (Math.PI / 2) * deviationScale
   }
 
   /** @returns {Ball[]} balls that fell into a pocket during this step */

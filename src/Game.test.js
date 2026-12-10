@@ -65,6 +65,32 @@ describe('shooting', () => {
     const game = new Game(DEFAULTS, seeded(1))
     expect(game.previewShot({ x: -5000, y: -5000 }).power).toBeCloseTo(1)
   })
+
+  it('reaches the same maximum speed in every direction', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    for (let degrees = 0; degrees < 360; degrees += 15) {
+      const angle = (degrees * Math.PI) / 180
+      const { dx, dy, power } = game.previewShot({
+        x: Math.cos(angle) * 400,
+        y: Math.sin(angle) * 400,
+      })
+      expect(Math.hypot(dx, dy)).toBeCloseTo(DEFAULTS.maxVelocity)
+      expect(power).toBeCloseTo(1)
+    }
+  })
+
+  it('scales the power with the aim distance, independent of direction', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    const half = (DEFAULTS.maxVelocity * DEFAULTS.shotScale) / 2
+    expect(game.previewShot({ x: -half, y: 0 }).power).toBeCloseTo(0.5)
+    expect(game.previewShot({ x: 0, y: half }).power).toBeCloseTo(0.5)
+    expect(game.previewShot({ x: half / Math.SQRT2, y: half / Math.SQRT2 }).power).toBeCloseTo(0.5)
+  })
+
+  it('handles a cursor exactly on the ball', () => {
+    const game = new Game(DEFAULTS, seeded(1))
+    expect(game.previewShot({ x: 0, y: 0 })).toEqual({ dx: 0, dy: 0, power: 0 })
+  })
 })
 
 describe('white ball', () => {

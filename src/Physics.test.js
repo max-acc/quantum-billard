@@ -136,7 +136,7 @@ describe('pockets and friction', () => {
 describe('collision deviation', () => {
   it('derives sigma from the speed: 0 at rest, pi/2 at full power, scaled by the setting', () => {
     const physics = new Physics(config, table)
-    const full = Math.hypot(config.maxVelocity, config.maxVelocity)
+    const full = config.maxVelocity
     expect(physics.sigmaFor(0)).toBe(0)
     expect(physics.sigmaFor(full)).toBeCloseTo(Math.PI / 2)
     expect(physics.sigmaFor(full / 2)).toBeCloseTo(Math.PI / 4)
