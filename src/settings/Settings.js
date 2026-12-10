@@ -13,7 +13,12 @@ export class Settings {
     this.schema = schema
     this.storage = storage
     this.base = base
-    this.items = new Map(schema.flatMap((group) => group.items).map((item) => [item.key, item]))
+    this.items = new Map(
+      schema
+        .flatMap((group) => group.items)
+        .filter((item) => item.key) // buttons have no value
+        .map((item) => [item.key, item]),
+    )
     this.values = { ...base }
     this.listeners = new Set()
     this.#load()
@@ -33,9 +38,7 @@ export class Settings {
   }
 
   reset() {
-    for (const item of this.items.values()) {
-      if (item.key) this.values[item.key] = item.default
-    }
+    for (const item of this.items.values()) this.values[item.key] = item.default
     this.#changed()
   }
 

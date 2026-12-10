@@ -16,7 +16,8 @@ const KEY = 'quantum-billard:settings:v1'
 
 describe('schema', () => {
   it('has unique keys with a valid default for every item', () => {
-    const items = SETTINGS_SCHEMA.flatMap((group) => group.items)
+    const all = SETTINGS_SCHEMA.flatMap((group) => group.items)
+    const items = all.filter((item) => item.type !== 'action')
     const keys = items.map((item) => item.key)
     expect(new Set(keys).size).toBe(keys.length)
     for (const item of items) {
@@ -28,6 +29,11 @@ describe('schema', () => {
         expect(typeof item.default).toBe('boolean')
       }
       if (item.dependsOn) expect(keys).toContain(item.dependsOn)
+    }
+    for (const action of all.filter((item) => item.type === 'action')) {
+      expect(action.id).toBeTruthy()
+      expect(action.key).toBeUndefined()
+      if (action.dependsOn) expect(keys).toContain(action.dependsOn)
     }
   })
 

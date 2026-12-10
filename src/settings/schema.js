@@ -3,9 +3,9 @@
  * from this list, so a new setting only needs one entry here (and a reader in the game).
  *
  * Item fields:
- *   key       name of the value in the live config
+ *   key       name of the value in the live config (not for 'action' items, which have an `id`)
  *   label     text in the panel
- *   type      'range' | 'toggle'
+ *   type      'range' | 'toggle' | 'action' (a button; its handler is given to the panel by id)
  *   default   initial value
  *   min, max, step   for 'range'
  *   format    optional (value) => string for the number shown next to a range
@@ -150,6 +150,49 @@ export const SETTINGS_SCHEMA = [
         type: 'toggle',
         default: false,
         hint: 'Draws the cone of directions the shot may take (1 and 2 sigma).',
+      },
+    ],
+  },
+  {
+    id: 'gravity',
+    label: 'Gravity',
+    items: [
+      {
+        key: 'gravity',
+        label: 'Gravity wells',
+        type: 'toggle',
+        default: false,
+        hint: 'Wells on the table pull (or push) the balls and bend their paths. Right-click a well to remove it.',
+      },
+      {
+        key: 'gravityStrength',
+        label: 'Well strength',
+        type: 'range',
+        min: 100,
+        max: 3000,
+        step: 50,
+        default: 800,
+        dependsOn: 'gravity',
+      },
+      { id: 'addAttractor', type: 'action', label: 'Place an attractor', dependsOn: 'gravity' },
+      { id: 'addRepeller', type: 'action', label: 'Place a repeller', dependsOn: 'gravity' },
+      { id: 'clearWells', type: 'action', label: 'Remove all wells', dependsOn: 'gravity' },
+      {
+        key: 'ballGravity',
+        label: 'Balls attract each other',
+        type: 'toggle',
+        default: false,
+        hint: 'Every ball pulls on the others, bending their paths after a near miss.',
+      },
+      {
+        key: 'ballGravityStrength',
+        label: 'Ball attraction',
+        type: 'range',
+        min: 20,
+        max: 1000,
+        step: 10,
+        default: 200,
+        dependsOn: 'ballGravity',
       },
     ],
   },
